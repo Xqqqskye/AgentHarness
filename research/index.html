@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Bear Research 技术选型与决策工作台">
+  <title>Bear Research · 技术选型工作台</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">B</span><span>Bear Research</span></div>
+    <span id="mode">浏览器工作区</span>
+  </header>
+  <div class="layout">
+    <aside class="sidebar" aria-label="研究项目">
+      <div class="sidebar-title"><h2>研究项目</h2><button id="new-project" type="button" class="primary">＋ 新建</button></div>
+      <div id="projects"></div>
+      <details class="rules" id="rules-panel">
+        <summary>团队评审规则 <span id="rule-count"></span></summary>
+        <p>已启用的规则会加入后续新建项目的评审清单。</p>
+        <ul id="rules"></ul>
+      </details>
+    </aside>
+    <main>
+      <section class="hero" aria-labelledby="workspace-title">
+        <p class="eyebrow">技术选型与决策工作台</p>
+        <h1 id="workspace-title">让每一次技术选型都有据可查。</h1>
+        <p>记录约束、核对资料，把方案取舍留给下一次评审。</p>
+      </section>
+      <p id="notice" role="status" aria-live="polite"></p>
+      <section class="workspace" hidden>
+        <div class="project-heading"><h2 id="project-title"></h2><span id="project-status"></span></div>
+        <nav class="steps" aria-label="研究阶段">
+          <button type="button" data-tab="brief">研究计划</button>
+          <button type="button" data-tab="evidence">来源与证据</button>
+          <button type="button" data-tab="decision">决策记录</button>
+        </nav>
+        <section id="brief" class="panel">
+          <form id="brief-form">
+            <label>研究问题<input name="question" required maxlength="150" placeholder="例如：新项目该用 SQLite 还是 PostgreSQL？"></label>
+            <label>项目背景和约束<textarea name="context" rows="3" maxlength="3000" placeholder="团队人数、部署环境、业务规模、截止时间"></textarea></label>
+            <div class="pair">
+              <label>候选方案 <small>每行一项</small><textarea name="options" rows="3" maxlength="800" required></textarea></label>
+              <label>评价维度 <small>每行一项</small><textarea name="criteria" rows="3" maxlength="1000" required></textarea></label>
+            </div>
+            <button type="submit" class="primary">保存计划</button>
+          </form>
+          <div class="section-break"><h3>评审清单</h3><div id="checklist"></div></div>
+        </section>
+        <section id="evidence" class="panel" hidden>
+          <div class="section-heading"><h3>来源</h3><button type="button" id="analyze" class="primary" hidden>AI 分析资料</button></div>
+          <p id="ai-note" class="muted"></p>
+          <div id="sources"></div>
+          <details id="source-details">
+            <summary>添加来源</summary>
+            <form id="source-form">
+              <label>来源标题<input name="title" required maxlength="150"></label>
+              <label>来源链接 <small>可选</small><input name="url" type="url" maxlength="1000" placeholder="https://…"></label>
+              <label>资料原文 <small>粘贴相关段落，最多 8,000 字</small><textarea name="text" rows="4" required maxlength="8000"></textarea></label>
+              <button class="primary">保存来源</button>
+            </form>
+          </details>
+          <div class="section-break"><h3>证据</h3><div id="findings"></div></div>
+          <details id="finding-details">
+            <summary>添加证据</summary>
+            <form id="finding-form">
+              <label>来源<select name="source_id" required></select></label>
+              <label>这段原文能支持什么结论？<input name="claim" required maxlength="800"></label>
+              <label>原文片段<textarea name="quote" rows="3" required maxlength="500"></textarea></label>
+              <button class="primary">保存证据</button>
+            </form>
+          </details>
+        </section>
+        <section id="decision" class="panel" hidden>
+          <div id="review-output"></div>
+          <form id="comparison-form">
+            <h3>方案对比</h3>
+            <div id="comparison"></div>
+            <button type="submit">保存对比</button>
+          </form>
+          <div class="section-break"><h3>最终决定</h3></div>
+          <form id="decision-form">
+            <label>拟选方案<select name="choice"></select></label>
+            <label>选择理由和主要取舍<textarea name="rationale" rows="4" maxlength="3000"></textarea></label>
+            <label>待验证事项<textarea name="unknowns" rows="3" maxlength="3000"></textarea></label>
+            <div class="actions">
+              <button type="submit">保存草稿</button>
+              <button type="submit" name="confirm" value="yes" class="primary">确认决定</button>
+              <button type="button" id="export">导出 Markdown</button>
+            </div>
+          </form>
+          <div class="section-break"><h3>给下一次评审留条规则</h3></div>
+          <form id="rule-form">
+            <label>可复用的检查项<input name="rule" required maxlength="200" placeholder="例如：数据库选型必须检查备份和恢复流程"></label>
+            <button type="submit">保存并启用规则</button>
+          </form>
+        </section>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

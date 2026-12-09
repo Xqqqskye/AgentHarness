@@ -1,5 +1,7 @@
 # Bear Agent
 
+**Bear Research** 是基于 BearCode 的技术选型与决策工作台。可以核对来源、保存决策记录，并把评审规则带入下一次选型。参见 [本地运行与 GitHub Pages 部署说明](research/README.md)。
+
 Bear Agent 是一个基于 Python 实现的通用 **Agent Runtime**。它不是简单的命令行聊天工具，而是一个可运行、可阅读、可扩展的本地 runtime：统一编排模型推理、工具调用、权限控制、长期记忆、Skills、自进化、MCP 外部工具、子 Agent 和会话恢复。
 
 项目重点是 **Harness**。模型只负责推理和提出工具调用意图，真正的环境操作由 Runtime 统一做权限判断、工具执行、结果回写、上下文压缩和经验沉淀。它适合学习通用 Agent 的底层机制，也适合作为个人 Agent、项目分析助手或领域 Agent 的二次开发基础。
