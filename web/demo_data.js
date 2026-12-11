@@ -1,8 +1,8 @@
 /**
- * Built-in desensitized realistic showcase data for BearCode Studio Demo Mode
+ * Built-in desensitized realistic showcase data for EvoHarness Studio Demo Mode
  * (works on GitHub Pages or locally without an API Key).
  */
-window.BEAR_DEMO_DATA = {
+window.EVO_DEMO_DATA = {
   runtime: {
     session_id: "demo-52d52ed9",
     permission_mode: "acceptEdits",
@@ -30,7 +30,7 @@ window.BEAR_DEMO_DATA = {
     session_id: "52d52ed9",
     _source: "demo_snapshot",
     episode_memory: {
-      task_description: "分析 BearCode 核心源码并生成架构与面试梳理文档，同时排查 write_file 在特定路径下静默失败的问题。",
+      task_description: "分析 EvoHarness 核心源码并生成架构与面试梳理文档，同时排查 write_file 在特定路径下静默失败的问题。",
       key_events: [
         {
           step: "1",

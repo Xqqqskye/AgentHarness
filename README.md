@@ -1,27 +1,27 @@
 <div align="center">
 
-# BearCode · AgentHarness
+# EvoHarness
 
 **An open-source, glass-box self-evolving Agent Runtime — in ~9,000 lines of pure Python.**
 
-[![Interactive Demo](https://img.shields.io/badge/Live_Demo-BearCode_Studio-10b981?style=for-the-badge)](https://xqqqskye.github.io/AgentHarness/)
+[![Interactive Demo](https://img.shields.io/badge/Live_Demo-EvoHarness_Studio-10b981?style=for-the-badge)](https://xqqqskye.github.io/AgentHarness/)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-38bdf8?style=for-the-badge)](https://www.python.org/)
 [![Dual Protocol](https://img.shields.io/badge/API-OpenAI_%2F_Anthropic-a78bfa?style=for-the-badge)](#quick-start)
 
-[English](README.md) · [简体中文](README_ZH.md) · [Interactive Studio Demo (No API Key)](https://xqqqskye.github.io/AgentHarness/) · [Architecture Docs](wiki/架构设计.md)
+[English](README.md) · [简体中文](README_ZH.md) · [Interactive Studio Demo (No API Key)](https://xqqqskye.github.io/AgentHarness/)
 
 </div>
 
 ---
 
-## Why BearCode?
+## Why EvoHarness?
 
-Most agent frameworks are either **black-box wrappers** or **hundreds of thousands of lines of heavy abstractions**. BearCode takes the opposite approach: a transparent, hackable **Agentic Harness** inspired by Claude Code's runtime principles, focused on two hard engineering problems in production agents:
+Most agent frameworks are either **black-box wrappers** or **hundreds of thousands of lines of heavy abstractions**. EvoHarness takes the opposite approach: a transparent, hackable **Agentic Harness** focused on two hard engineering problems in production agents:
 
 1. **Long-Horizon Context Decay** → Solved via **Autonomous 3-Layer Session Memory Folding** (`episode_memory`, `working_memory`, `tool_memory`).
 2. **Unrepeatable & Unauditable Experience** → Solved via **Evidence-Backed Skills Self-Evolution** + **Online Replay & LLM-Judge Evaluation** (`Extractor → Maintainer → Snapshot/Provenance → Replay Eval → Champion Gate`).
 
-Zero heavy agent frameworks. Just clean Python, dual OpenAI/Anthropic protocol support, strict runtime permission boundaries, MCP client, sub-agents, and **BearCode Studio** to X-ray every step.
+Zero heavy agent frameworks. Just clean Python, dual OpenAI/Anthropic protocol support, strict runtime permission boundaries, a custom stdio JSON-RPC MCP client, isolated sub-agents, and **EvoHarness Studio** to X-ray every step.
 
 ---
 
@@ -32,13 +32,11 @@ Zero heavy agent frameworks. Just clean Python, dual OpenAI/Anthropic protocol s
 - **Auditable Skills Self-Evolution (`agents/online_skill_evolution.py`, `agents/skill_evolution.py`)**: Uses a **Pending Window** to capture *next-turn user feedback* as evidence, splits extraction (**Extractor**) from deduplication (**Maintainer**: `add / merge / discard`), writes versioned `SKILL.md` with pre-evolution snapshots and full provenance, and tracks real `retrieved / relevant / used` funnels.
 - **Online Replay & LLM-Judge Evaluation (`/skill-eval`, `agents/online_skill_eval.py`)**: Freezes real provenance dialogues into replay pools, compiles `programmatic` + `llm_binary` rules from `SKILL.md`, generates failure-driven **Candidate Variants** for A/B replay, and gates **Champion** promotion without silently overwriting active skills.
 - **Dual Protocol + MCP + Sub-Agents**: Native OpenAI-compatible and Anthropic-compatible loops sharing one tool/memory/skill runtime, plus a custom stdio JSON-RPC MCP client (`agents/mcp_client.py`) and isolated `explore` / `plan` / `general` sub-agents.
-- **BearCode Studio (`web_server.py`, `web/`)**: Dependency-free Web X-Ray UI with **Live Runtime Mode** and **Zero-Key Interactive Demo Mode** (deployable directly on GitHub Pages).
+- **EvoHarness Studio (`web_server.py`, `web/`)**: Dependency-free Web X-Ray UI with **Live Runtime Mode** and **Zero-Key Interactive Demo Mode** (deployable directly on GitHub Pages).
 
 ---
 
 ## Architecture
-
-![BearCode Overall Architecture](wiki/assets/architecture/01-overall-architecture.svg)
 
 ```text
 User Input
@@ -61,20 +59,18 @@ Evaluated using single-trajectory `Pass@1` on **GAIA (165 tasks)** and **HLE (50
 
 | Benchmark / Setting | Passed / Total | Pass@1 | Delta |
 | :--- | :---: | :---: | :---: |
-| **GAIA (All · BearCode + Memory Folding)** | **88 / 165** | **53.3%** | **+11.2% vs HiRA** |
+| **GAIA (All · EvoHarness + Memory Folding)** | **88 / 165** | **53.3%** | **+11.2% vs HiRA** |
 | GAIA (Ablation · Memory Folding OFF) | — | 44.7% | **-8.6% drop** |
 | GAIA (HiRA Baseline) | — | 42.1% | baseline |
 | **HLE (All · 500 tasks)** | **101 / 500** | **20.2%** | **+6.6% vs HiRA** |
 | HLE (HiRA Baseline) | — | 13.6% | baseline |
-
-> Full methodology and per-category breakdown (Text / File / Multimodal): [wiki/评测部分.md](wiki/评测部分.md)
 
 ---
 
 ## Quick Start
 
 ### 1. Try Online (No API Key Required)
-Open **[BearCode Studio Live Demo](https://xqqqskye.github.io/AgentHarness/)** to explore:
+Open **[EvoHarness Studio Live Demo](https://xqqqskye.github.io/AgentHarness/)** to explore:
 - **Runtime X-Ray**: One-click interactive scenarios for Memory Folding, Self-Evolution, and Plan Mode Guards.
 - **Skill Evolution & Eval Lab**: Inspect `SKILL.md`, version diffs, conversation provenance, Replay × Rules matrix, and Champion promotion.
 - **Benchmarks**: GAIA / HLE results and memory-folding ablation charts.
@@ -101,12 +97,9 @@ MODEL=claude-sonnet-4-6
 # OPENAI_API_KEY=sk-your-api-key
 # OPENAI_BASE_URL=https://your-host/v1
 # MODEL=gpt-4o
-
-BEAR_AUTO_SKILL_EVOLUTION=1
-BEAR_AUTO_SKILL_TARGET=project
 ```
 
-Launch **BearCode Studio** (Glass-Box Web UI):
+Launch **EvoHarness Studio** (Glass-Box Web UI):
 
 ```bash
 python -m web_server
@@ -137,17 +130,7 @@ AgentHarness/
 │   ├── memory.py                  # Project-isolated long-term factual memory
 │   ├── mcp_client.py              # Zero-dependency stdio JSON-RPC MCP client
 │   └── subagent.py                # Isolated sub-agents (explore / plan / general)
-├── web_server.py                  # BearCode Studio HTTP/API server
-├── web/                           # BearCode Studio frontend (Live + GitHub Pages Demo Mode)
-├── research/                      # Vertical example: Bear Research ADR Workbench
-├── wiki/                          # Architecture diagrams, deep-dive docs & evaluation methodology
-└── .github/workflows/             # Automated GitHub Pages deployment for BearCode Studio
+├── web_server.py                  # EvoHarness Studio HTTP/API server
+├── web/                           # EvoHarness Studio frontend (Live + GitHub Pages Demo Mode)
+└── .github/workflows/             # Automated GitHub Pages deployment for EvoHarness Studio
 ```
-
-## Documentation
-
-- [中文完整说明 (README_ZH.md)](README_ZH.md)
-- [Architecture Design](wiki/架构设计.md)
-- [Skills Self-Evolution Deep Dive](wiki/Skills自进化逻辑与实现思路.md)
-- [Online Skills Evaluation Spec](在线Skills评测实现说明.md)
-- [GAIA / HLE Evaluation & Ablation](wiki/评测部分.md)

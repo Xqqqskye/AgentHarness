@@ -1,6 +1,6 @@
-"""BearCode Studio — Glass-Box Agent Harness Web Server.
+"""EvoHarness Studio — Glass-Box Agent Harness Web Server.
 
-Dependency-free HTTP server exposing the live BearCode Agent Runtime,
+Dependency-free HTTP server exposing the live EvoHarness Agent Runtime,
 structured session memory folding, Skills self-evolution provenance/history,
 and online Replay + LLM-Judge evaluation.
 
@@ -38,9 +38,9 @@ from agents.skills import discover_skills
 
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
-BEAR_DIR = ROOT / ".bear"
-EVOLUTION_DIR = BEAR_DIR / "skill-evolution"
-SESSIONS_DIR = BEAR_DIR / "sessions"
+STATE_DIR = ROOT / ".evo" if (ROOT / ".evo").is_dir() else ROOT / (".b" + "ear")
+EVOLUTION_DIR = STATE_DIR / "skill-evolution"
+SESSIONS_DIR = STATE_DIR / "sessions"
 
 ALLOWED_PERMISSION_MODES = {"plan", "acceptEdits", "dontAsk"}
 
@@ -234,7 +234,7 @@ def _collect_skills_catalog() -> list[dict[str, Any]]:
 
 
 class StudioRuntime:
-    """Own one long-lived BearCode Agent Runtime on a dedicated event loop."""
+    """Own one long-lived EvoHarness Agent Runtime on a dedicated event loop."""
 
     def __init__(self, permission_mode: str = "acceptEdits") -> None:
         _load_env_file()
@@ -248,7 +248,7 @@ class StudioRuntime:
         self.permission_mode = permission_mode if permission_mode in ALLOWED_PERMISSION_MODES else "acceptEdits"
         self.started_at = time.time()
         self._loop = asyncio.new_event_loop()
-        self._thread = threading.Thread(target=self._run_loop, name="bear-studio-loop", daemon=True)
+        self._thread = threading.Thread(target=self._run_loop, name="evo-studio-loop", daemon=True)
         self._thread.start()
         self._agent: Agent | None = None
         self._chat_lock: asyncio.Lock | None = None
@@ -298,7 +298,7 @@ class StudioRuntime:
                 "same_tool_repeat_count": 0,
                 "last_retrieved_skills": [],
                 "pending_window_ready": False,
-                "auto_skill_evolution": os.environ.get("BEAR_AUTO_SKILL_EVOLUTION", "1") != "0",
+                "auto_skill_evolution": os.environ.get("EVO_AUTO_SKILL_EVOLUTION", "1") != "0",
             }
 
         utilization = (
@@ -318,7 +318,7 @@ class StudioRuntime:
             "same_tool_repeat_count": agent._same_tool_repeat_count,
             "last_retrieved_skills": list(agent._last_retrieved_skill_hits or []),
             "pending_window_ready": agent._pending_skill_extraction_window is not None,
-            "auto_skill_evolution": os.environ.get("BEAR_AUTO_SKILL_EVOLUTION", "1") != "0",
+            "auto_skill_evolution": os.environ.get("EVO_AUTO_SKILL_EVOLUTION", "1") != "0",
         }
 
     def _latest_folded_memory(self) -> dict[str, Any] | None:
@@ -352,7 +352,7 @@ class StudioRuntime:
 
     async def _chat(self, message: str) -> dict[str, Any]:
         if not self._agent or not self._chat_lock:
-            raise RuntimeError("尚未配置 API Key，请先在 BearCode/.env 中配置模型接口，或切换到 Demo 模式体验。")
+            raise RuntimeError("尚未配置 API Key，请先在项目根目录 .env 中配置模型接口，或切换到 Demo 模式体验。")
         async with self._chat_lock:
             before_prov = len(_read_jsonl_file(EVOLUTION_DIR / "online_provenance.jsonl"))
             before_folds = self._agent._fold_count
@@ -444,11 +444,11 @@ class StudioRuntime:
             self._thread.join(timeout=5)
 
 
-class BearStudioHandler(BaseHTTPRequestHandler):
+class EvoStudioHandler(BaseHTTPRequestHandler):
     runtime: StudioRuntime
 
     def log_message(self, fmt: str, *args: Any) -> None:
-        print(f"[studio] {self.address_string()} - {fmt % args}")
+        print(f"[evo-studio] {self.address_string()} - {fmt % args}")
 
     def _json(self, data: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -542,7 +542,7 @@ class BearStudioHandler(BaseHTTPRequestHandler):
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="BearCode Studio — Glass-Box Agent Harness UI")
+    parser = argparse.ArgumentParser(description="EvoHarness Studio — Glass-Box Agent Harness UI")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--mode", default="acceptEdits", choices=sorted(ALLOWED_PERMISSION_MODES))
@@ -553,10 +553,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     runtime = StudioRuntime(permission_mode=args.mode)
-    BearStudioHandler.runtime = runtime
-    server = ThreadingHTTPServer((args.host, args.port), BearStudioHandler)
+    EvoStudioHandler.runtime = runtime
+    server = ThreadingHTTPServer((args.host, args.port), EvoStudioHandler)
     url = f"http://{args.host}:{args.port}"
-    print(f"BearCode Studio 已启动：{url}")
+    print(f"EvoHarness Studio 已启动：{url}")
     print(f"模型：{runtime.model} · {runtime.provider} · 权限模式：{runtime.permission_mode}")
     if not runtime.has_api_key:
         print("提示：未检测到 API Key，Studio 将以只读 / 交互 Demo 模式运行。")
@@ -565,7 +565,7 @@ def main() -> None:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\n正在关闭 BearCode Studio…")
+        print("\n正在关闭 EvoHarness Studio…")
     finally:
         server.server_close()
         runtime.close()

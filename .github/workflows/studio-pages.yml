@@ -1,4 +1,4 @@
-name: BearCode Studio Pages
+name: EvoHarness Studio Pages
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: bearcode-studio-pages
+  group: evoharness-studio-pages
   cancel-in-progress: false
 
 jobs:

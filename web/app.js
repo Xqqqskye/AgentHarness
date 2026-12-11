@@ -1,5 +1,5 @@
 (() => {
-  const DEMO = window.BEAR_DEMO_DATA;
+  const DEMO = window.EVO_DEMO_DATA;
   const state = {
     mode: "demo", // "live" | "demo"
     liveAvailable: false,
@@ -249,7 +249,7 @@
         appendTraceHtml(`
           <div class="msg-assistant">
             <div class="msg-assistant-head">
-              <strong>BearCode Agent</strong>
+              <strong>EvoHarness Agent</strong>
               <span>${step.response_ms} ms · in ${step.tokens.input} / out ${step.tokens.output}</span>
             </div>
             <div class="msg-assistant-body">${esc(step.text)}</div>
@@ -285,8 +285,8 @@
       const looksLikeFeedback = /以后|每次|不要|必须|规范|记住/.test(message);
       appendTraceHtml(`
         <div class="msg-assistant">
-          <div class="msg-assistant-head"><strong>BearCode Agent (Demo Mode)</strong><span>380 ms</span></div>
-          <div class="msg-assistant-body">当前处于免 API Key 的 <strong>Interactive Demo 模式</strong>。你刚才输入了：\n「${esc(message)}」\n\n配置 <code>BearCode/.env</code> 并运行 <code>python -m web_server</code> 即可直连真实大模型与本地工具链；也可以点击左侧 3 个剧本体验完整轨迹。</div>
+          <div class="msg-assistant-head"><strong>EvoHarness Agent (Demo Mode)</strong><span>380 ms</span></div>
+          <div class="msg-assistant-body">当前处于免 API Key 的 <strong>Interactive Demo 模式</strong>。你刚才输入了：\n「${esc(message)}」\n\n配置项目根目录 <code>.env</code> 并运行 <code>python -m web_server</code> 即可直连真实大模型与本地工具链；也可以点击左侧 3 个剧本体验完整轨迹。</div>
         </div>
       `);
       if (looksLikeFeedback) {
@@ -319,7 +319,7 @@
       appendTraceHtml(`
         <div class="msg-assistant">
           <div class="msg-assistant-head">
-            <strong>BearCode Agent</strong>
+            <strong>EvoHarness Agent</strong>
             <span>${res.response_ms || 0} ms · in ${res.tokens?.input || 0} / out ${res.tokens?.output || 0}</span>
           </div>
           <div class="msg-assistant-body">${esc(res.text || "(空回复)")}</div>
@@ -524,8 +524,8 @@
     `;
 
     const bars = [
-      { label: "BearCode + 自主会话记忆折叠", val: s.gaia_pass1, cls: "primary" },
-      { label: "BearCode (关闭记忆折叠 · Ablation)", val: s.gaia_no_fold, cls: "muted" },
+      { label: "EvoHarness + 自主会话记忆折叠", val: s.gaia_pass1, cls: "primary" },
+      { label: "EvoHarness (关闭记忆折叠 · Ablation)", val: s.gaia_no_fold, cls: "muted" },
       { label: "HiRA Baseline", val: s.gaia_baseline_hira, cls: "base" },
     ];
     $("#ablation-chart").innerHTML = bars
@@ -571,7 +571,7 @@
         await switchMode("live");
         toast("已切回本地 Live Runtime 模式");
       } else {
-        toast("本地未配置 API Key，请在 BearCode/.env 中填写后再重启 web_server");
+        toast("本地未配置 API Key，请在项目根目录 .env 中填写后再重启 web_server");
       }
     });
 
