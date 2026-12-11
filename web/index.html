@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b0f17">
+  <title>BearCode Studio · Glass-Box Self-Evolving Agent Harness</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./demo_data.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">B</div>
+        <div class="brand-text">
+          <strong>BearCode Studio</strong>
+          <span>Glass-Box Agent Harness · Memory Folding · Skill Eval</span>
+        </div>
+      </div>
+
+      <nav class="top-tabs" role="tablist" aria-label="Studio 视图">
+        <button class="tab-btn active" data-tab="runtime" role="tab" aria-selected="true">
+          <span class="dot dot-blue"></span> Runtime X-Ray
+        </button>
+        <button class="tab-btn" data-tab="evolution" role="tab" aria-selected="false">
+          <span class="dot dot-green"></span> Skill Evolution &amp; Eval Lab
+        </button>
+        <button class="tab-btn" data-tab="benchmarks" role="tab" aria-selected="false">
+          <span class="dot dot-amber"></span> Benchmarks (GAIA / HLE)
+        </button>
+      </nav>
+
+      <div class="top-controls">
+        <span class="pill mode-pill" id="mode-pill">CONNECTING…</span>
+        <button class="btn btn-ghost btn-sm" id="toggle-demo-btn" title="在实时后端模式与免 API Key 演示模式间切换">
+          切换 Demo 演示
+        </button>
+      </div>
+    </header>
+
+    <!-- Tab 1: Runtime X-Ray -->
+    <main class="view active" id="view-runtime">
+      <div class="runtime-grid">
+        <!-- Left Rail -->
+        <aside class="panel rail-left">
+          <div class="panel-head">
+            <h2>Harness 控制</h2>
+            <button class="btn btn-ghost btn-xs" id="reset-session-btn">重置会话</button>
+          </div>
+
+          <div class="meta-block">
+            <div class="meta-row"><span>Session</span><code id="meta-session">—</code></div>
+            <div class="meta-row"><span>Model</span><code id="meta-model">—</code></div>
+            <div class="meta-row"><span>Provider</span><code id="meta-provider">—</code></div>
+            <div class="meta-row"><span>Auto Evolution</span><span class="badge badge-green" id="meta-auto-evo">ON</span></div>
+          </div>
+
+          <div class="section-label">权限模式 (Permission Mode)</div>
+          <div class="mode-switch" id="permission-switch">
+            <button data-mode="plan" title="只读分析，阻断写文件与 Shell">plan</button>
+            <button data-mode="acceptEdits" class="active" title="允许编辑与自动 Skill 写入">acceptEdits</button>
+            <button data-mode="dontAsk" title="自动拒绝需确认操作">dontAsk</button>
+          </div>
+
+          <div class="section-label">一键演示剧本 (Interactive Scenarios)</div>
+          <div class="scenario-list" id="scenario-list"></div>
+        </aside>
+
+        <!-- Center Stream -->
+        <section class="panel stream-center">
+          <div class="panel-head">
+            <div class="stream-title">
+              <h2>Agent Loop Trace</h2>
+              <span class="muted" id="stream-subtitle">统一编排推理 · 工具调用 · 权限拦截 · 记忆折叠 · 在线自进化</span>
+            </div>
+            <span class="badge badge-blue" id="token-counter">Tokens: 0</span>
+          </div>
+
+          <div class="trace-scroll" id="trace-scroll">
+            <div class="welcome-banner" id="welcome-banner">
+              <div class="welcome-badge">GLASS-BOX HARNESS · ~9,000 LOC PYTHON</div>
+              <h1>把 Agent 的大脑、记忆折叠与自进化摊开在眼前</h1>
+              <p>
+                BearCode 不是普通聊天框。你可以直接发送任务，或点击左侧任意<strong>一键演示剧本</strong>，实时观察：
+                <strong>Plan Mode 权限边界</strong>、<strong>三层结构化记忆折叠</strong>以及<strong>用户纠偏驱动的 Skill 自进化</strong>。
+              </p>
+            </div>
+            <div class="trace-list" id="trace-list"></div>
+          </div>
+
+          <form class="composer" id="chat-form">
+            <textarea id="chat-input" rows="2" placeholder="输入任务或纠偏反馈（例如：以后做 code review 时，高危项必须附带最小复现和回归测试）…"></textarea>
+            <div class="composer-bar">
+              <span class="muted" id="composer-hint">Enter 发送 · Shift+Enter 换行</span>
+              <div class="composer-actions">
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-trigger-fold">⚡ 主动折叠记忆</button>
+                <button type="submit" class="btn btn-primary btn-sm" id="btn-send">发送执行</button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <!-- Right X-Ray Inspector -->
+        <aside class="panel rail-right">
+          <div class="panel-head">
+            <h2>Runtime X-Ray</h2>
+            <span class="badge badge-amber" id="fold-count-badge">Folds: 0</span>
+          </div>
+
+          <div class="xray-card">
+            <div class="xray-row">
+              <span>Context Watermark</span>
+              <strong id="ctx-pct">0%</strong>
+            </div>
+            <div class="progress-track"><div class="progress-fill" id="ctx-bar" style="width: 0%"></div></div>
+            <div class="xray-sub" id="ctx-detail">0 / 108,000 tokens</div>
+          </div>
+
+          <div class="xray-card">
+            <div class="xray-row">
+              <span>本轮召回 Skills (BM25-lite)</span>
+              <span class="muted" id="retrieved-count">0 hits</span>
+            </div>
+            <div class="skill-hits" id="skill-hits"></div>
+          </div>
+
+          <div class="xray-card memory-card">
+            <div class="xray-row">
+              <span>三层结构化折叠记忆</span>
+              <span class="badge badge-muted" id="memory-source-badge">snapshot</span>
+            </div>
+            <div class="memory-tabs" id="memory-tabs">
+              <button class="active" data-mem="episode">episode</button>
+              <button data-mem="working">working</button>
+              <button data-mem="tool">tool</button>
+            </div>
+            <div class="memory-body" id="memory-body"></div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- Tab 2: Skill Evolution & Eval Lab -->
+    <main class="view" id="view-evolution">
+      <div class="eval-grid">
+        <aside class="panel skill-sidebar">
+          <div class="panel-head">
+            <h2>Skills 资产库</h2>
+            <span class="badge badge-muted" id="skills-total-badge">0</span>
+          </div>
+          <div class="skill-list" id="skill-list"></div>
+        </aside>
+
+        <section class="eval-main">
+          <!-- Top: Skill Inspector (Doc / Diff / Provenance) -->
+          <div class="panel inspector-panel">
+            <div class="panel-head">
+              <div>
+                <h2 id="selected-skill-title">选择一个 Skill</h2>
+                <p class="muted" id="selected-skill-desc"></p>
+              </div>
+              <div class="inspector-tabs" id="inspector-tabs">
+                <button class="active" data-itab="doc">SKILL.md</button>
+                <button data-itab="diff">Version Diff</button>
+                <button data-itab="provenance">Provenance 溯源</button>
+              </div>
+            </div>
+            <div class="inspector-body" id="inspector-body"></div>
+          </div>
+
+          <!-- Bottom: Online Eval & Champion Promotion -->
+          <div class="panel eval-runner-panel">
+            <div class="panel-head">
+              <div>
+                <h2>在线评测与 Champion 晋升台 <code class="inline-code">/skill-eval</code></h2>
+                <p class="muted" id="eval-meta-text">基于历史真实 Provenance 构造 Replay 样本池，结合程序规则 + LLM Judge 评测并试跑 Candidate 变体</p>
+              </div>
+              <button class="btn btn-primary btn-sm" id="run-eval-btn">▶ 运行在线评测</button>
+            </div>
+            <div class="eval-body" id="eval-body"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Tab 3: Benchmarks -->
+    <main class="view" id="view-benchmarks">
+      <div class="bench-container">
+        <div class="bench-header">
+          <div>
+            <div class="welcome-badge">QUANTITATIVE VALIDATION · 665 LONG-HORIZON TASKS</div>
+            <h1>GAIA &amp; HLE 长程任务评测与记忆折叠消融实验</h1>
+            <p class="muted">
+              以单条轨迹 Pass@1 为唯一主指标，验证三层自主会话记忆折叠（episode / working / tool_memory）对长程多工具任务成功率的真实贡献。
+            </p>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="bench-kpis"></div>
+
+        <div class="bench-two-col">
+          <section class="panel bench-card">
+            <div class="panel-head"><h2>GAIA 消融实验对比 (Pass@1)</h2><span class="badge badge-green">+8.6% 折叠净收益</span></div>
+            <div class="bar-chart" id="ablation-chart"></div>
+            <p class="muted chart-note">
+              关闭自主会话记忆折叠后，长历史工具输出和失败路径无法结构化重组，GAIA Pass@1 从 53.3% 降至 44.7%（下降 8.6 个百分点）。
+            </p>
+          </section>
+
+          <section class="panel bench-card">
+            <div class="panel-head"><h2>665 题分题型明细 (GAIA 165 + HLE 500)</h2><span class="badge badge-blue">Pass@1</span></div>
+            <div class="table-wrap">
+              <table class="data-table" id="bench-table">
+                <thead>
+                  <tr><th>Dataset</th><th>Category</th><th>Passed / Total</th><th>Pass@1</th></tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
