@@ -118,7 +118,7 @@ python -m agents.main --accept-edits
 ## Repository Structure
 
 ```text
-AgentHarness/
+EvoHarness/
 ├── agents/
 │   ├── agent.py                   # Core Agent Loop, dual-protocol client, folding & context management
 │   ├── tools.py                   # Built-in tools & runtime permission boundaries

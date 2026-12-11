@@ -195,7 +195,7 @@ cython_debug/
 .task_outputs/
 .tasks/
 .teams/
-.bear/skill-evolution/
+.evo/skill-evolution/
 
 # Ruff stuff:
 .ruff_cache/
@@ -226,3 +226,6 @@ test_providers.py
 # Internal analysis artifacts (not learning material)
 analysis/
 analysis_progress.md
+
+.idea/
+.DS_Store

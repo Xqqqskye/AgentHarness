@@ -1,6 +1,6 @@
-# Bear Code 项目文档总览与完善版
+# EvoHarness 项目文档总览与完善版
 
-本文档是在现有 wiki 文档基础上的统一总结和补充入口。原有文档保留为专题说明，本文用于快速建立项目全貌：Bear Code 是什么、核心链路如何运行、各模块承担什么职责、技术亮点怎么表达、评测结果说明什么，以及后续阅读源码应该从哪里开始。
+本文档是在现有 wiki 文档基础上的统一总结和补充入口。原有文档保留为专题说明，本文用于快速建立项目全貌：EvoHarness 是什么、核心链路如何运行、各模块承担什么职责、技术亮点怎么表达、评测结果说明什么，以及后续阅读源码应该从哪里开始。
 
 建议把本文作为项目 wiki 的第一篇总览文档使用。需要深入某个专题时，再跳转到：
 
@@ -14,19 +14,19 @@
 
 ## 1. 项目一句话定位
 
-Bear Code 是一个基于 Python 实现的本地命令行 Coding Agent Runtime。它的核心不是把大模型包装成聊天 CLI，而是实现一套自研 Agentic Harness：统一编排模型推理、工具调用、权限控制、上下文管理、会话保存、Skills、自进化、Memory、MCP 和子 Agent。
+EvoHarness 是一个基于 Python 实现的本地命令行 Coding Agent Runtime。它的核心不是把大模型包装成聊天 CLI，而是实现一套自研 Agentic Harness：统一编排模型推理、工具调用、权限控制、上下文管理、会话保存、Skills、自进化、Memory、MCP 和子 Agent。
 
 更准确地说：
 
 ```text
-Bear Code = 模型推理能力 + 本地工具执行能力 + Runtime 权限边界 + 长期上下文 + 可演化 Skills
+EvoHarness = 模型推理能力 + 本地工具执行能力 + Runtime 权限边界 + 长期上下文 + 可演化 Skills
 ```
 
-模型只负责理解任务、推理和提出 tool call。真正访问文件、执行 Shell、调用 MCP、运行子 Agent、保存 session 和沉淀 Skill 的，是 Bear Code Runtime。
+模型只负责理解任务、推理和提出 tool call。真正访问文件、执行 Shell、调用 MCP、运行子 Agent、保存 session 和沉淀 Skill 的，是 EvoHarness Runtime。
 
 ## 2. 核心价值
 
-Bear Code 的价值可以概括为四点：
+EvoHarness 的价值可以概括为四点：
 
 | 价值 | 说明 |
 |------|------|
@@ -43,7 +43,7 @@ Bear Code 的价值可以概括为四点：
 
 ## 3. 总体架构
 
-Bear Code 可以按六层理解：
+EvoHarness 可以按六层理解：
 
 | 层级 | 主要文件 | 职责 |
 |------|----------|------|
@@ -52,7 +52,7 @@ Bear Code 可以按六层理解：
 | 能力层 | `agents/tools.py`、`agents/skills.py`、`agents/memory.py`、`agents/mcp_client.py`、`agents/subagent.py` | 文件工具、Shell、Skills、Memory、MCP、子 Agent |
 | Prompt 层 | `agents/prompt.py` | 动态构建 system prompt，注入项目规则、Memory、Skills、子 Agent |
 | 演化层 | `agents/online_skill_evolution.py`、`agents/skill_evolution.py`、`agents/online_skill_eval.py` | Skill 抽取、add / merge / discard、版本审计、质量评测 |
-| 持久化层 | `.bear/`、`~/.bear/`、`~/.BearCode/`、`~/.bear-code/` | 保存项目级 Skill、用户级 Skill、Memory、Session、审计记录和大工具结果 |
+| 持久化层 | `.evo/`、`~/.evo/`、`~/.EvoHarness/`、`~/.evo-code/` | 保存项目级 Skill、用户级 Skill、Memory、Session、审计记录和大工具结果 |
 
 架构主线如下：
 
@@ -98,7 +98,7 @@ Bear Code 可以按六层理解：
 推理 -> 行动意图 -> 权限检查 -> 执行动作 -> 观察结果 -> 继续推理
 ```
 
-这就是 Bear Code 和普通聊天工具的根本区别。
+这就是 EvoHarness 和普通聊天工具的根本区别。
 
 ## 5. 核心模块职责
 
@@ -159,13 +159,13 @@ system prompt 会动态拼接：
 
 - 当前工作目录、日期、平台和 Shell。
 - Git 分支、最近提交、工作区状态。
-- `CLAUDE.md` 和 `.bear/rules/*.md` 项目规则。
+- `CLAUDE.md` 和 `.evo/rules/*.md` 项目规则。
 - Memory 系统说明和 Memory 索引。
 - Available Skills。
 - Available Sub Agents。
 - 延迟工具提示。
 
-这说明 Bear Code 的 prompt 不是固定字符串，而是 Runtime 状态的一部分。
+这说明 EvoHarness 的 prompt 不是固定字符串，而是 Runtime 状态的一部分。
 
 ### 5.5 `agents/skills.py`
 
@@ -174,8 +174,8 @@ system prompt 会动态拼接：
 Skills 以 `SKILL.md` 为载体，分为：
 
 ```text
-项目级：<project>/.bear/skills/<skill_name>/SKILL.md
-用户级：~/.bear/skills/<skill_name>/SKILL.md
+项目级：<project>/.evo/skills/<skill_name>/SKILL.md
+用户级：~/.evo/skills/<skill_name>/SKILL.md
 ```
 
 Skill 适合保存“可复用方法”，例如代码审查流程、文档写作规范、重构检查清单和任务输出格式。
@@ -204,7 +204,7 @@ Memory 按项目路径 hash 隔离，避免不同项目的长期记忆互相污�
 
 负责 MCP 外部工具接入。
 
-Bear Code 自己实现 stdio JSON-RPC MCP Client，主要流程是：
+EvoHarness 自己实现 stdio JSON-RPC MCP Client，主要流程是：
 
 ```text
 读取 MCP 配置
@@ -229,11 +229,11 @@ MCP 的意义是让外部搜索、浏览器、数据库、内部系统等能力�
 | `plan` | 只读规划 | 输出实施方案、拆解任务 |
 | `general` | 独立执行局部任务 | 把复杂任务拆到隔离上下文中完成 |
 
-项目也支持通过 `.bear/agents/*.md` 定义自定义子 Agent，并用 `allowed-tools` 控制工具范围。
+项目也支持通过 `.evo/agents/*.md` 定义自定义子 Agent，并用 `allowed-tools` 控制工具范围。
 
 ## 6. 自主会话记忆折叠
 
-长程任务中，原始对话、工具结果、失败尝试和中间分析会不断膨胀。简单截断历史会丢失关键状态，简单摘要又容易忽略工具经验。Bear Code 的自主会话记忆折叠把长对话压成面向继续执行的结构化 session state。
+长程任务中，原始对话、工具结果、失败尝试和中间分析会不断膨胀。简单截断历史会丢失关键状态，简单摘要又容易忽略工具经验。EvoHarness 的自主会话记忆折叠把长对话压成面向继续执行的结构化 session state。
 
 折叠状态分三层：
 
@@ -250,11 +250,11 @@ MCP 的意义是让外部搜索、浏览器、数据库、内部系统等能力�
 
 它的价值不是单纯省 token，而是让 Agent 在长任务中完成状态重组：保留目标、证据、工具经验和下一步方向，减少失败路径继续污染后续推理。
 
-需要注意：当前会话记忆折叠是 session 级状态折叠，不等同于完整的跨项目长期 Memory。折叠产物会保存到 `.bear/sessions/`，主要用于任务延续和审计。
+需要注意：当前会话记忆折叠是 session 级状态折叠，不等同于完整的跨项目长期 Memory。折叠产物会保存到 `.evo/sessions/`，主要用于任务延续和审计。
 
 ## 7. Skills 自进化闭环
 
-Skills 自进化是 Bear Code 最有辨识度的能力之一。它解决的问题是：用户在对话中给出的稳定偏好和工作方法，不能只停留在当前上下文里，而应该沉淀成未来可复用的 `SKILL.md`。
+Skills 自进化是 EvoHarness 最有辨识度的能力之一。它解决的问题是：用户在对话中给出的稳定偏好和工作方法，不能只停留在当前上下文里，而应该沉淀成未来可复用的 `SKILL.md`。
 
 自进化链路如下：
 
@@ -315,12 +315,12 @@ Maintainer 负责维护 Skill 集合，输出三类动作：
 自进化不是黑盒写 prompt。相关产物包括：
 
 ```text
-.bear/skill-evolution/usage.jsonl
-.bear/skill-evolution/online_provenance.jsonl
-.bear/skill-evolution/online_skill_provenance.json
-.bear/skill-evolution/skill_usage_stats.json
-.bear/skill-evolution/history/
-.bear/skill-evolution/pruned/
+.evo/skill-evolution/usage.jsonl
+.evo/skill-evolution/online_provenance.jsonl
+.evo/skill-evolution/online_skill_provenance.json
+.evo/skill-evolution/skill_usage_stats.json
+.evo/skill-evolution/history/
+.evo/skill-evolution/pruned/
 ```
 
 这些文件分别支持：
@@ -333,7 +333,7 @@ Maintainer 负责维护 Skill 集合，输出三类动作：
 
 ## 8. Skills 质量评测
 
-仅仅自动创建 Skill 不代表它一定正确。Bear Code 还设计了在线 Skills 评测链路，用来观察 Skill 是否真正有效。
+仅仅自动创建 Skill 不代表它一定正确。EvoHarness 还设计了在线 Skills 评测链路，用来观察 Skill 是否真正有效。
 
 评测流程可以概括为：
 
@@ -360,7 +360,7 @@ Maintainer 负责维护 Skill 集合，输出三类动作：
 
 ## 9. 工具与权限体系
 
-Bear Code 的安全边界不是只靠 prompt，而是落在 Runtime 和工具层。
+EvoHarness 的安全边界不是只靠 prompt，而是落在 Runtime 和工具层。
 
 权限模式包括：
 
@@ -447,7 +447,7 @@ Bear Code 的安全边界不是只靠 prompt，而是落在 Runtime 和工具层
 
 ## 12. 适合讲解的技术亮点
 
-可以将 Bear Code 的技术亮点浓缩成以下几条：
+可以将 EvoHarness 的技术亮点浓缩成以下几条：
 
 1. 自研 Agentic Harness，统一编排模型推理、tool call 解析、权限检查、工具执行、结果回写、会话保存和上下文压缩。
 2. 支持 OpenAI-compatible 和 Anthropic-compatible 双协议，底层消息格式不同，但共享工具、Memory、Skills、MCP、权限和 session 体系。
@@ -465,7 +465,7 @@ Bear Code 的安全边界不是只靠 prompt，而是落在 Runtime 和工具层
 30 秒版本：
 
 ```text
-Bear Code 是我用 Python 实现的自进化命令行 Coding Agent Runtime。它的核心是自研 Agentic Harness，不是简单调用模型 API，而是统一编排模型推理、工具调用、权限控制、上下文压缩、Memory、Skills、MCP 和子 Agent。项目最大的亮点是两块：一是自主会话记忆折叠，把长程任务压成结构化 session state 后继续执行；二是 Skills 自进化，把用户下一轮反馈作为证据，经过 Extractor 和 Maintainer 沉淀成可复用 SKILL.md，并通过 provenance、usage stats 和 replay 评测保证可审计。
+EvoHarness 是我用 Python 实现的自进化命令行 Coding Agent Runtime。它的核心是自研 Agentic Harness，不是简单调用模型 API，而是统一编排模型推理、工具调用、权限控制、上下文压缩、Memory、Skills、MCP 和子 Agent。项目最大的亮点是两块：一是自主会话记忆折叠，把长程任务压成结构化 session state 后继续执行；二是 Skills 自进化，把用户下一轮反馈作为证据，经过 Extractor 和 Maintainer 沉淀成可复用 SKILL.md，并通过 provenance、usage stats 和 replay 评测保证可审计。
 ```
 
 简历 bullet 版本：
@@ -482,7 +482,7 @@ Bear Code 是我用 Python 实现的自进化命令行 Coding Agent Runtime。�
 
 为了避免过度包装，项目边界应明确说明：
 
-- Bear Code 是本地命令行 Coding Agent Runtime，不是完整 IDE。
+- EvoHarness 是本地命令行 Coding Agent Runtime，不是完整 IDE。
 - 自主会话记忆折叠是 session 级状态重组，不等同于完整跨项目长期记忆。
 - Memory 和 Skills 分工不同，Memory 记录事实和偏好，Skills 记录方法和流程。
 - Skills 自进化依赖用户反馈作为主要证据，不应沉淀一次性 payload、隐私、密钥、URL 或临时参数。
@@ -508,7 +508,7 @@ Bear Code 是我用 Python 实现的自进化命令行 Coding Agent Runtime。�
 
 ```text
 README.md
-  -> wiki/BearCode项目文档总览与完善版.md
+  -> wiki/EvoHarness项目文档总览与完善版.md
   -> wiki/架构设计.md
   -> agents/main.py
   -> agents/agent.py::Agent.chat()
@@ -526,7 +526,7 @@ wiki/技术亮点.md
   -> wiki/简历包装.md
 ```
 
-读完这些内容后，应能完整讲清楚 Bear Code 的主线：
+读完这些内容后，应能完整讲清楚 EvoHarness 的主线：
 
 ```text
 自研 Harness

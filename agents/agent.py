@@ -145,13 +145,15 @@ class Agent:
                  confirm_fn:Callable[[str], Awaitable[bool]] | None=None,
                  custom_system_prompt: str | None=None,
                  custom_tools: list[ToolDef] | None=None,
+                 enable_mcp: bool=True,
                  is_sub_agent: bool=False,):
         self.permission_mode = permission_mode
         self.thinking = thinking
         self.model = model
         self.use_openai = bool(api_base)
         self.is_sub_agent = is_sub_agent
-        self.tools = custom_tools or tool_definitions
+        self.tools = custom_tools if custom_tools is not None else tool_definitions
+        self.enable_mcp = enable_mcp
         self.max_cost_usd = max_cost_usd
         self.max_turns = max_turns
         self.confirm_fn = confirm_fn
@@ -263,7 +265,7 @@ class Agent:
 
     #生成一个用于保存 AI 计划（Plan）的 Markdown 文件的绝对路径。
     def _generate_plan_file_path(self) -> str:
-        d = Path.home() / ".bear" / "plans"
+        d = Path.home() / ".evo" / "plans"
         d.mkdir(parents=True, exist_ok=True)
         return str(d / f"plan-{self.session_id}.md")
 
@@ -398,7 +400,7 @@ class Agent:
 
     async def  chat(self, user_message:str)->None:
         #懒加载MCP服务在第一次chat的时候
-        if not self._mcp_initialized and not self.is_sub_agent:
+        if self.enable_mcp and not self._mcp_initialized and not self.is_sub_agent:
             self._mcp_initialized = True
             try:
                 await self._mcp_manager.load_and_connect()
@@ -588,7 +590,7 @@ class Agent:
         return self.permission_mode in {"bypassPermissions", "acceptEdits"}
 
     def _online_evolution_enabled(self) -> bool:
-        raw = os.environ.get("BEAR_AUTO_SKILL_EVOLUTION", "1").strip().lower()
+        raw = os.environ.get("EVO_AUTO_SKILL_EVOLUTION", "1").strip().lower()
         return raw not in {"0", "false", "no", "off"}
 
     def _schedule_background_skill_task(self, coro) -> None:
@@ -672,7 +674,7 @@ class Agent:
             retrieved_reference=window.get("retrieved_reference") or None,
             hint=str(window.get("hint") or ""),
             confirm_write=self._confirm_online_skill_write if interactive_confirm else self._confirm_background_online_skill_write,
-            target=os.environ.get("BEAR_AUTO_SKILL_TARGET", "project"),
+            target=os.environ.get("EVO_AUTO_SKILL_TARGET", "project"),
         )
         if result.get("ok"):
             if result.get("action") in {"add", "merge"}:
@@ -1072,7 +1074,7 @@ class Agent:
         if (len (result.encode())) <= THRESHOLD:
             return result
 
-        d = Path.home() / ".bear-code" / "tool-results"
+        d = Path.home() / ".evo-code" / "tool-results"
         d.mkdir(parents=True, exist_ok=True)
         filename = f"{int(time.time() * 1000)}-{tool_name}.txt"
         filepath = d / filename
@@ -1357,10 +1359,12 @@ class Agent:
                         early_executions[block["id"]] = task
 
 
-            # 调用 Anthropic 流式接口；流式过程中完成 tool block 时会触发 _on_tool_block。
-            response = await self._call_anthropic_stream(on_tool_block_complete=_on_tool_block)
-            if not self.is_sub_agent:
-                stop_spinner()
+            # 调用 Anthropic 流式接口；即使鉴权或网络请求失败，也必须关闭 spinner。
+            try:
+                response = await self._call_anthropic_stream(on_tool_block_complete=_on_tool_block)
+            finally:
+                if not self.is_sub_agent:
+                    stop_spinner()
 
             # 记录本次模型调用的耗时点和 token 消耗，用于成本展示与预算控制。
             self.last_api_call_time = time.time()
@@ -1539,7 +1543,7 @@ class Agent:
                             self._emit_text(delta.text)
                         #第二种，thinking 内容：
                         #如果模型返回思考内容，也输出出来，并在开头加：[thinking]
-                        elif hasattr(delta, 'thinking'):
+                        elif hasattr(delta, 'thinking') and self.thinking:
                             if first_text:
                                 stop_spinner()
                                 self._emit_text("\n  [thinking] ")
@@ -1621,10 +1625,11 @@ class Agent:
             if not self.is_sub_agent:
                 start_spinner()
 
-            response = await self._call_openai_stream()
-
-            if not self.is_sub_agent:
-                stop_spinner()
+            try:
+                response = await self._call_openai_stream()
+            finally:
+                if not self.is_sub_agent:
+                    stop_spinner()
 
             self.last_api_call_time = time.time()
 

@@ -1,6 +1,6 @@
 # Skills 自进化逻辑与实现思路
 
-这份文档按当前代码重写，目标是说明 Bear Agent 里的 Skills 是怎么被发现、调用、写入、演化和治理的。
+这份文档按当前代码重写，目标是说明 EvoHarness 里的 Skills 是怎么被发现、调用、写入、演化和治理的。
 
 它不是一个“自动学习”黑盒，而是一条可审计的在线沉淀链路：
 
@@ -44,7 +44,7 @@ Memory 适合记事实、偏好、项目背景，Skills 适合记可复用的工
 - 把一次性内容误写成长期规则。
 - 重复创建很多相似 Skill。
 
-Bear Agent 用 pending window、Extractor、Maintainer、provenance 和 usage stats 把这几个风险拆开处理。
+EvoHarness 用 pending window、Extractor、Maintainer、provenance 和 usage stats 把这几个风险拆开处理。
 
 ## 3. 当前请求中的 Skill 检索
 
@@ -107,7 +107,7 @@ skill tool call
 每次调用都会写入：
 
 ```text
-.bear/skill-evolution/usage.jsonl
+.evo/skill-evolution/usage.jsonl
 ```
 
 ## 5. pending window：把当前轮和下一轮连起来
@@ -246,7 +246,7 @@ create_skill()
   -> create_skill_file()
   -> 检查同名 Skill
   -> 生成安全目录名
-  -> 写入 .bear/skills/<slug>/SKILL.md
+  -> 写入 .evo/skills/<slug>/SKILL.md
   -> usage.jsonl 记录 create
 ```
 
@@ -278,7 +278,7 @@ evolve_skill()
 快照会写入：
 
 ```text
-.bear/skill-evolution/history/<skill_slug>.jsonl
+.evo/skill-evolution/history/<skill_slug>.jsonl
 ```
 
 版本号只做 patch bump：
@@ -297,13 +297,13 @@ evolve_skill()
 每次在线沉淀都会写：
 
 ```text
-.bear/skill-evolution/online_provenance.jsonl
+.evo/skill-evolution/online_provenance.jsonl
 ```
 
 并按 Skill 聚合到：
 
 ```text
-.bear/skill-evolution/online_skill_provenance.json
+.evo/skill-evolution/online_skill_provenance.json
 ```
 
 记录内容包括：
@@ -336,7 +336,7 @@ evolve_skill()
 统计写入：
 
 ```text
-.bear/skill-evolution/skill_usage_stats.json
+.evo/skill-evolution/skill_usage_stats.json
 ```
 
 典型字段：
@@ -353,7 +353,7 @@ evolve_skill()
 长期被检索但从未使用的 Skill，会被视为 stale，并在满足阈值和权限条件时归档到：
 
 ```text
-.bear/skill-evolution/pruned/
+.evo/skill-evolution/pruned/
 ```
 
 ## 12. 权限和开关
@@ -361,19 +361,19 @@ evolve_skill()
 在线自进化开关：
 
 ```bash
-BEAR_AUTO_SKILL_EVOLUTION=1
+EVO_AUTO_SKILL_EVOLUTION=1
 ```
 
 默认新 Skill 写到项目级：
 
 ```bash
-BEAR_AUTO_SKILL_TARGET=project
+EVO_AUTO_SKILL_TARGET=project
 ```
 
 也可以写到用户级：
 
 ```bash
-BEAR_AUTO_SKILL_TARGET=user
+EVO_AUTO_SKILL_TARGET=user
 ```
 
 权限模式影响：
@@ -422,19 +422,19 @@ skill_evolve
 当前项目已有的项目级 Skills 包括：
 
 ```text
-.bear/skills/Chinese-WebNovel-Skill/SKILL.md
-.bear/skills/code_review/SKILL.md
-.bear/skills/zhangxuefeng-skill-main/SKILL.md
-.bear/skills/政府报告撰写-正式书面化与政策结合/SKILL.md
+.evo/skills/Chinese-WebNovel-Skill/SKILL.md
+.evo/skills/code_review/SKILL.md
+.evo/skills/zhangxuefeng-skill-main/SKILL.md
+.evo/skills/政府报告撰写-正式书面化与政策结合/SKILL.md
 ```
 
 当前已有的审计产物包括：
 
 ```text
-.bear/skill-evolution/usage.jsonl
-.bear/skill-evolution/online_provenance.jsonl
-.bear/skill-evolution/online_skill_provenance.json
-.bear/skill-evolution/skill_usage_stats.json
+.evo/skill-evolution/usage.jsonl
+.evo/skill-evolution/online_provenance.jsonl
+.evo/skill-evolution/online_skill_provenance.json
+.evo/skill-evolution/skill_usage_stats.json
 ```
 
 ## 15. 实现思路总结
@@ -501,4 +501,4 @@ retrieved skills
 
 ## 17. 一句话总结
 
-Bear Agent 的 Skills 自进化，不是让模型随便改自己，而是把用户认可的稳定工作流，经过抽取、决策、写入、审计和统计，沉淀成可复用、可追踪、可治理的 `SKILL.md`。
+EvoHarness 的 Skills 自进化，不是让模型随便改自己，而是把用户认可的稳定工作流，经过抽取、决策、写入、审计和统计，沉淀成可复用、可追踪、可治理的 `SKILL.md`。

@@ -42,7 +42,7 @@ from .online_skill_eval import format_online_skill_eval_async
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="mini-claude",
-        description="Bear Code — a minimal coding agent",
+        description="EvoHarness — a minimal coding agent",
         add_help=False,
     )
     parser.add_argument("prompt", nargs="*", help="One-shot prompt")
@@ -224,7 +224,7 @@ async def run_repl(agent: Agent) -> None:
         if inp == "/skills":
             skills = discover_skills()
             if not skills:
-                print_info("No skills found. Add skills to .bear/skills/<name>/SKILL.md")
+                print_info("No skills found. Add skills to .evo/skills/<name>/SKILL.md")
             else:
                 print_skill_entries(skills)
             continue
@@ -316,11 +316,15 @@ async def run_repl(agent: Agent) -> None:
             if "abort" not in str(e).lower():
                 print_error(str(e))
     await agent.drain_background_skill_tasks()
+    await agent._mcp_manager.disconnect_all()
 
 
 async def run_one_shot(agent: Agent, prompt: str) -> None:
-    await agent.chat(prompt)
-    await agent.drain_background_skill_tasks()
+    try:
+        await agent.chat(prompt)
+        await agent.drain_background_skill_tasks()
+    finally:
+        await agent._mcp_manager.disconnect_all()
 
 
 def main() -> None:
@@ -330,9 +334,9 @@ def main() -> None:
     _load_env_file()
 
     if args.help:
-        # 自定义帮助文本，展示 Bear Code 支持的启动参数和 REPL 内置命令。
+        # 自定义帮助文本，展示 EvoHarness 支持的启动参数和 REPL 内置命令。
         print("""
-Usage: bear-code [options] [prompt]
+Usage: evo-code [options] [prompt]
 
 Options:
   --yolo, -y          Skip all confirmation prompts (bypassPermissions mode)

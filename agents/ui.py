@@ -23,25 +23,29 @@ def _safe_text(value: object) -> str:
 
 
 def _safe_stdout_write(text: object) -> None:
-    sys.stdout.write(_safe_text(text))
+    value = _safe_text(text)
+    encoding = sys.stdout.encoding or "utf-8"
+    # Windows terminals commonly default to GBK, which cannot encode the
+    # braille spinner frames.  Replace only unsupported display characters
+    # instead of letting the background spinner thread crash.
+    value = value.encode(encoding, errors="replace").decode(encoding, errors="replace")
+    sys.stdout.write(value)
     sys.stdout.flush()
 
 
-COOKIE_BEAR = r"""
-        _     _
-      _( )___( )_
-     /  o     o  \
-    |      ^      |
-    |   \_____/   |
-     \  .-.-.    /
-      '-.....---'
+EVO_BANNER = r"""
+   _____           _   _
+  | ____|_   _____| | | | __ _ _ __ _ __   ___  ___ ___
+  |  _| \ \ / / _ \ |_| |/ _` | '__| '_ \ / _ \/ __/ __|
+  | |___ \ V / (_) |  _  | (_| | |  | | | |  __/\__ \__ \
+  |_____| \_/ \___/|_| |_|\__,_|_|  |_| |_|\___||___/___/
 """
 
 
 def print_welcome() -> None:
-    title = Text("Bear Code", style="bold #f6c177")
-    subtitle = Text("Evolvable Coding Agent CLI", style="bold cyan")
-    cookie = Text(COOKIE_BEAR, style="bold #d19a66")
+    title = Text("EvoHarness", style="bold #38bdf8")
+    subtitle = Text("Glass-Box Self-Evolving Agent Runtime", style="bold #10b981")
+    banner = Text(EVO_BANNER, style="bold #38bdf8")
 
     commands = Table.grid(padding=(0, 2))
     commands.add_column(style="bold cyan", no_wrap=True)
@@ -50,12 +54,13 @@ def print_welcome() -> None:
     commands.add_row("/skills", "list reusable skills")
     commands.add_row("/skill-create", "create a reusable skill")
     commands.add_row("/skill-stats", "show skill evolution stats")
+    commands.add_row("/skill-eval", "run online replay & LLM-judge eval")
     commands.add_row("/memory", "list long-term memories")
-    commands.add_row("/compact", "compact current context")
+    commands.add_row("/compact", "fold current session memory")
     commands.add_row("exit", "quit the session")
 
     body = Table.grid()
-    body.add_row(Align.center(cookie))
+    body.add_row(Align.center(banner))
     body.add_row(Align.center(title))
     body.add_row(Align.center(subtitle))
     body.add_row("")
@@ -64,7 +69,7 @@ def print_welcome() -> None:
     console.print()
     console.print(Panel(
         body,
-        title="[bold #f6c177] bear cookie ready [/bold #f6c177]",
+        title="[bold #f6c177] evo cookie ready [/bold #f6c177]",
         subtitle="[dim]Type your request below[/dim]",
         border_style="#d19a66",
         box=box.ROUNDED,
@@ -74,7 +79,7 @@ def print_welcome() -> None:
 
 
 def print_user_prompt() -> None:
-    console.print("\n[bold #f6c177]Bear[/bold #f6c177][bold cyan]Code[/bold cyan] [dim]❯[/dim] ", end="")
+    console.print("\n[bold #f6c177]EvoHarness[/bold #f6c177][bold cyan]Code[/bold cyan] [dim]❯[/dim] ", end="")
 
 
 def print_assistant_text(text: str) -> None:
@@ -209,7 +214,7 @@ def print_warning(msg: str) -> None:
 
 def print_goodbye() -> None:
     console.print(Panel(
-        Text("Bye. Bear cookie saved for next time.", style="bold #f6c177"),
+        Text("Bye. EvoHarness cookie saved for next time.", style="bold #f6c177"),
         border_style="#d19a66",
         box=box.ROUNDED,
         padding=(0, 1),

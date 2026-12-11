@@ -1,6 +1,6 @@
 "use strict";
 
-const storageKey = "bear-research-v1";
+const storageKey = "evo-research-v1";
 const $ = (id) => document.getElementById(id);
 const lines = (value) => [...new Set(value.split("\n").map((line) => line.trim()).filter(Boolean))];
 const element = (tag, text, className) => {
@@ -384,7 +384,7 @@ $("export").addEventListener("click", () => {
   const href = URL.createObjectURL(new Blob([output], { type: "text/markdown;charset=utf-8" }));
   const link = element("a");
   link.href = href;
-  link.download = "bear-research-decision.md";
+  link.download = "evo-research-decision.md";
   link.click();
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 });

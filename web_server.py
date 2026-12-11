@@ -38,7 +38,7 @@ from agents.skills import discover_skills
 
 ROOT = Path(__file__).resolve().parent
 WEB_ROOT = ROOT / "web"
-STATE_DIR = ROOT / ".evo" if (ROOT / ".evo").is_dir() else ROOT / (".b" + "ear")
+STATE_DIR = ROOT / ".evo"
 EVOLUTION_DIR = STATE_DIR / "skill-evolution"
 SESSIONS_DIR = STATE_DIR / "sessions"
 

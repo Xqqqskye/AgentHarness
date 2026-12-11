@@ -1,4 +1,4 @@
-"""Serve Bear Research locally with the BearCode model runtime."""
+"""Serve EvoHarness Research locally with the EvoHarness model runtime."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def analyze(payload, config):
             custom_tools=[],
             is_sub_agent=True,
         )
-        # Earlier BearCode versions substitute defaults for an empty custom list.
+        # Earlier EvoHarness versions substitute defaults for an empty custom list.
         agent.tools = []
         try:
             data = {key: payload.get(key) for key in ("question", "context", "options", "criteria", "rules")}
@@ -163,7 +163,7 @@ def main():
     _load_env_file()
     Handler.config = _resolve_api_config(None)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        print(f"Bear Research · http://127.0.0.1:{server.server_port}/", flush=True)
+        print(f"EvoHarness Research · http://127.0.0.1:{server.server_port}/", flush=True)
         server.serve_forever()
 
 

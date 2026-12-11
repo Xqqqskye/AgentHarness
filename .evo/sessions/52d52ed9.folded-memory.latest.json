@@ -3,7 +3,7 @@
   "trigger": "manual",
   "session_id": "52d52ed9",
   "episode_memory": {
-    "task_description": "阅读桌面上的 Java 八股 PDF 并总结，然后创建面试.md 梳理 BearCode 项目。",
+    "task_description": "阅读桌面上的 Java 八股 PDF 并总结，然后创建面试.md 梳理 EvoHarness 项目。",
     "key_events": [
       {
         "step": "1",
@@ -18,12 +18,12 @@
       {
         "step": "3",
         "description": "用户要求创建面试.pdfmd(面试.md) 梳理当前项目",
-        "outcome": "助手阅读 BearCode 项目源码和文档，生成长达 356 行的面试准备文档，包含项目介绍、技术栈、架构、核心模块详解、面试讲法、STAR、高频 Q&A、简历 bullet 等。"
+        "outcome": "助手阅读 EvoHarness 项目源码和文档，生成长达 356 行的面试准备文档，包含项目介绍、技术栈、架构、核心模块详解、面试讲法、STAR、高频 Q&A、简历 bullet 等。"
       },
       {
         "step": "4",
         "description": "使用 write_file 工具写入桌面文件失败，用户反馈没看到文件",
-        "outcome": "助手改用 shell 重定向 (cat > ...) 写入，文件成功创建在 /Users/xiao_xiong/Desktop/面试.md (7097 bytes)。推测 write_file 写入桌面路径会静默失败（可能与 macOS 权限或 iCloud 同步相关）。"
+        "outcome": "助手改用 shell 重定向 (cat > ...) 写入，文件成功创建在 <workspace>/面试.md (7097 bytes)。推测 write_file 写入桌面路径会静默失败（可能与 macOS 权限或 iCloud 同步相关）。"
       }
     ],
     "current_progress": "所有任务已完成：Java 八股 PDF 已总结完毕，面试项目梳理文件面试.md 已成功创建在桌面。无剩余任务。"
@@ -42,7 +42,7 @@
           "python3 -c ...",
           "wc -l",
           "sed -n ...",
-          "cat > /Users/xiao_xiong/Desktop/面试.md << 'ENDOFFILE' ..."
+          "cat > <workspace>/面试.md << 'ENDOFFILE' ..."
         ],
         "common_errors": [],
         "response_pattern": "返回命令输出或文件内容，支持管道和重定向。对于 shell 重定向写入文件成功。",
@@ -51,13 +51,13 @@
       {
         "tool_name": "write_file",
         "effective_parameters": [
-          "file_path: /Users/xiao_xiong/Desktop/面试.md",
+          "file_path: <workspace>/面试.md",
           "content: 完整 markdown"
         ],
         "common_errors": [
           "写入成功但没有实际生成文件（静默失败）"
         ],
-        "response_pattern": "返回 'Successfully wrote to /Users/xiao_xiong/Desktop/面试.md'，但实际文件不存在。",
+        "response_pattern": "返回 'Successfully wrote to <workspace>/面试.md'，但实际文件不存在。",
         "experience": "write_file 在桌面目录下可能因 macOS 权限/ iCloud 同步等原因静默失败，不应完全信任其成功提示，需要用 ls 验证。作为替代方案，可使用 run_shell + cat 重定向写入文件。"
       },
       {
@@ -74,7 +74,7 @@
         "tool_name": "list_files",
         "effective_parameters": [
           "pattern: **/*.py",
-          "path: /Users/xiao_xiong/Desktop/code/BearCode"
+          "path: <workspace>/EvoHarness"
         ],
         "common_errors": [],
         "response_pattern": "返回文件列表。",

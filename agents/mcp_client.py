@@ -10,8 +10,8 @@ MCP 客户端模块。
 - 每个 MCP 工具都会被包装成 `mcp__serverName__toolName` 形式，避免和本地工具重名。
 
 配置来源：
-- 全局配置：`~/.bear/settings.json`
-- 项目配置：`.bear/settings.json`
+- 全局配置：`~/.evo/settings.json`
+- 项目配置：`.evo/settings.json`
 - Claude Code 约定配置：`.mcp.json`
 
 配置格式示例：
@@ -31,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -67,12 +68,15 @@ class McpConnection:
         """启动 MCP Server 子进程，并开始后台读取它的 stdout。"""
         # 子进程环境变量 = 当前进程环境变量 + 配置里声明的额外变量。
         merged_env = {**os.environ, **self.env}
+        # asyncio 在 Windows 上不会始终按 PATHEXT 解析命令。先把 `npx`
+        # 之类的命令解析成实际的 `.cmd` 路径，避免出现 WinError 2。
+        executable = shutil.which(self.command) or self.command
         # 使用 stdio 模式启动 MCP Server：
         # - stdin：客户端向 Server 写 JSON-RPC 请求。
         # - stdout：Server 向客户端返回 JSON-RPC 响应。
         # - stderr：保留错误输出管道，避免 Server 继承当前终端输出。
         self._process = await asyncio.create_subprocess_exec(
-            self.command, *self.args,
+            executable, *self.args,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -125,14 +129,14 @@ class McpConnection:
         #   "params": {...}
         # }
         msg = json.dumps({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}})
-        # stdio 传输使用换行作为消息边界。
-        self._process.stdin.write((msg + "\n").encode())
-        await self._process.stdin.drain()
-
-        # 创建 Future 并登记到 _pending，等待 _read_loop 收到相同 id 的响应后唤醒。
+        # 必须先登记 Future 再发送请求，否则响应很快时读取协程可能在
+        # _pending 里找不到 id，导致请求最终超时。
         loop = asyncio.get_event_loop()
         fut: asyncio.Future = loop.create_future()
         self._pending[req_id] = fut
+        # stdio 传输使用换行作为消息边界。
+        self._process.stdin.write((msg + "\n").encode())
+        await self._process.stdin.drain()
         return await fut
 
     def _send_notification(self, method: str, params: dict | None = None) -> None:
@@ -180,24 +184,32 @@ class McpConnection:
         # 如果不是标准 content list，就退回为 JSON 字符串，避免丢失信息。
         return json.dumps(result)
 
-    def close(self) -> None:
+    async def close(self) -> None:
         """关闭 MCP Server 子进程，并让所有等待中的请求失败。"""
+        reader_task = self._reader_task
         if self._reader_task:
             # 停止 stdout 后台读取任务。
             self._reader_task.cancel()
             self._reader_task = None
-        if self._process:
+        process = self._process
+        self._process = None
+        if process:
+            if process.stdin:
+                process.stdin.close()
             try:
-                # 直接杀掉子进程，确保外部 MCP Server 不继续残留。
-                self._process.kill()
-            except ProcessLookupError:
-                # 进程已经退出时 kill 可能抛出该异常，忽略即可。
-                pass
-            self._process = None
+                await asyncio.wait_for(process.wait(), timeout=2)
+            except asyncio.TimeoutError:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+                await process.wait()
+        if reader_task:
+            await asyncio.gather(reader_task, return_exceptions=True)
         # 连接关闭后，所有还没收到响应的请求都不可能再完成，需要显式置为异常。
         for fut in self._pending.values():
             if not fut.done():
-                fut.set_exception(RuntimeError(f"MCP server '{self.server_name}' closed"))
+                fut.cancel()
         self._pending.clear()
 
 
@@ -233,8 +245,8 @@ class McpManager:
         if not configs:
             return
 
-        # 每个 Server 的初始化和工具发现最多等待 15 秒，避免坏配置长期卡住启动。
-        timeout = 15.0
+        # 首次通过 npx 启动时可能需要下载依赖，给初始化留出充足时间。
+        timeout = float(os.environ.get("EVO_MCP_TIMEOUT", "45"))
 
         for name, cfg in configs.items():
             # 根据配置创建一个独立连接对象。
@@ -255,8 +267,9 @@ class McpManager:
                 print_info(f"MCP connected: {name} ({len(server_tools)} tools)")
             except Exception as e:
                 # 单个 Server 失败不影响其他 Server。失败连接需要关闭以清理子进程。
-                print_error(f"MCP failed to connect: {name}: {e}")
-                conn.close()
+                detail = str(e) or type(e).__name__
+                print_error(f"MCP failed to connect: {name}: {detail}")
+                await conn.close()
 
     def get_tool_definitions(self) -> list[dict]:
         """返回 Agent/Anthropic 可直接使用的工具定义，并给 MCP 工具名加前缀。"""
@@ -293,7 +306,7 @@ class McpManager:
     async def disconnect_all(self) -> None:
         """断开所有 MCP Server 连接，并清空工具缓存。"""
         for conn in self._connections.values():
-            conn.close()
+            await conn.close()
         self._connections.clear()
         self._tools.clear()
         self._connected = False
@@ -304,12 +317,12 @@ class McpManager:
         """按优先级加载并合并 MCP Server 配置。"""
         merged: dict[str, dict] = {}
 
-        # 1. 全局配置：~/.bear/settings.json
-        global_path = Path.home() / ".bear" / "settings.json"
+        # 1. 全局配置：~/.evo/settings.json
+        global_path = Path.home() / ".evo" / "settings.json"
         self._merge_config_file(global_path, merged)
 
-        # 2. 当前项目配置：<cwd>/.bear/settings.json
-        project_path = Path.cwd() / ".bear" / "settings.json"
+        # 2. 当前项目配置：<cwd>/.evo/settings.json
+        project_path = Path.cwd() / ".evo" / "settings.json"
         self._merge_config_file(project_path, merged)
 
         # 3. Claude Code 约定配置：<cwd>/.mcp.json
