@@ -1,9 +1,6 @@
-name: Bear Research Pages
+name: Bear Research Pages (Manual)
 
 on:
-  push:
-    branches: [main]
-    paths: ["research/**", ".github/workflows/research-pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +9,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: bear-research-pages
+  group: bearcode-studio-pages
   cancel-in-progress: false
 
 jobs:
@@ -23,7 +20,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/configure-pages@v5
