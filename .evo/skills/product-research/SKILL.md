@@ -4,7 +4,7 @@ description: 调研电商品类、家用咖啡机和竞品选型，比较价格�
 version: 0.1.2
 context: inline
 when-to-use: 用户要求品类调研、热销Top10、竞品分析、卖点矩阵、选品建议，或需要从用户评价中提炼产品改进方向、差异化卖点，或需要带链接、库存、币种价格与低星差评字段的电商研究报告。
-tags: [ecommerce,product-research,competitor],ecommerce,reporting,reviews,inventory,选品,差评分析,卖点提炼,退货原因,电商运营
+tags: ecommerce,product-research,competitor,reporting,reviews,inventory,选品,差评分析,卖点提炼,退货原因,电商运营
 allowed-tools: [mcp__ecommerce__search_category_products, mcp__ecommerce__web_search, mcp__ecommerce__search_product_reviews, mcp__ecommerce__get_product_detail, mcp__ecommerce__get_negative_reviews, mcp__ecommerce__save_research_brief, agent, compact_context]
 last-evolved: 2026-12-12T10:15:28Z
 evolution-count: 2

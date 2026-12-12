@@ -80,7 +80,8 @@ class McpConnection:
             executable, *self.args,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            limit=10 * 1024 * 1024,
             env=merged_env,
         )
         # 后台持续读取 stdout。这里不阻塞 connect()，否则后续无法继续初始化。
@@ -89,56 +90,68 @@ class McpConnection:
     async def _read_loop(self) -> None:
         """持续读取 MCP Server stdout 中按行分隔的 JSON-RPC 响应。"""
         assert self._process and self._process.stdout
-        while True:
-            # MCP stdio 通常是一行一个 JSON-RPC 消息。
-            line = await self._process.stdout.readline()
-            if not line:
-                # 读不到内容说明子进程 stdout 已关闭，通常表示进程退出。
-                break
-            try:
-                msg = json.loads(line)
-            except json.JSONDecodeError:
-                # 非法 JSON 直接忽略，避免单条脏输出打断整个连接。
-                continue
+        disconnect_reason = f"MCP server '{self.server_name}' closed stdout"
+        try:
+            while True:
+                # MCP stdio 通常是一行一个 JSON-RPC 消息。
+                line = await self._process.stdout.readline()
+                if not line:
+                    # 读不到内容说明子进程 stdout 已关闭，通常表示进程退出。
+                    break
+                try:
+                    msg = json.loads(line)
+                except json.JSONDecodeError:
+                    # 非法 JSON 直接忽略，避免单条脏输出打断整个连接。
+                    continue
 
-            # JSON-RPC 响应会带 id；通知类消息通常没有 id。
-            msg_id = msg.get("id")
-            if msg_id is not None and msg_id in self._pending:
-                fut = self._pending.pop(msg_id)
-                if "error" in msg:
-                    # Server 返回 JSON-RPC error 时，把等待中的 Future 标记为异常。
-                    e = msg["error"]
-                    fut.set_exception(
-                        RuntimeError(f"MCP error {e.get('code')}: {e.get('message')}")
-                    )
-                else:
-                    # 正常响应只把 result 部分交给调用方。
-                    fut.set_result(msg.get("result"))
+                # JSON-RPC 响应会带 id；通知类消息通常没有 id。
+                msg_id = msg.get("id")
+                if msg_id is not None and msg_id in self._pending:
+                    fut = self._pending.pop(msg_id)
+                    if fut.done():
+                        continue
+                    if "error" in msg:
+                        # Server 返回 JSON-RPC error 时，把等待中的 Future 标记为异常。
+                        e = msg["error"]
+                        fut.set_exception(
+                            RuntimeError(f"MCP error {e.get('code')}: {e.get('message')}")
+                        )
+                    else:
+                        # 正常响应只把 result 部分交给调用方。
+                        fut.set_result(msg.get("result"))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            disconnect_reason = f"MCP server '{self.server_name}' reader failed: {exc}"
+        finally:
+            # 防止子进程意外退出或读循环异常时调用方永久卡死。
+            for fut in list(self._pending.values()):
+                if not fut.done():
+                    fut.set_exception(RuntimeError(disconnect_reason))
+            self._pending.clear()
 
     async def _send_request(self, method: str, params: dict | None = None) -> Any:
         """发送一条 JSON-RPC request，并等待对应 id 的 response。"""
-        assert self._process and self._process.stdin
+        if not self._process or not self._process.stdin or self._process.returncode is not None:
+            raise RuntimeError(f"MCP server '{self.server_name}' is not running")
         # 为本次请求分配唯一 id。读循环会用这个 id 找到对应 Future。
         req_id = self._next_id
         self._next_id += 1
 
-        # JSON-RPC 2.0 请求格式：
-        # {
-        #   "jsonrpc": "2.0",
-        #   "id": 1,
-        #   "method": "...",
-        #   "params": {...}
-        # }
         msg = json.dumps({"jsonrpc": "2.0", "id": req_id, "method": method, "params": params or {}})
         # 必须先登记 Future 再发送请求，否则响应很快时读取协程可能在
         # _pending 里找不到 id，导致请求最终超时。
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         fut: asyncio.Future = loop.create_future()
         self._pending[req_id] = fut
-        # stdio 传输使用换行作为消息边界。
-        self._process.stdin.write((msg + "\n").encode())
-        await self._process.stdin.drain()
-        return await fut
+        timeout = float(os.environ.get("EVO_MCP_CALL_TIMEOUT", "60"))
+        try:
+            # stdio 传输使用换行作为消息边界。
+            self._process.stdin.write((msg + "\n").encode("utf-8"))
+            await self._process.stdin.drain()
+            return await asyncio.wait_for(fut, timeout=timeout)
+        finally:
+            self._pending.pop(req_id, None)
 
     def _send_notification(self, method: str, params: dict | None = None) -> None:
         """发送一条 JSON-RPC notification。notification 没有 id，也不等待响应。"""
@@ -340,7 +353,7 @@ class McpManager:
         if not path.exists():
             return
         try:
-            raw = json.loads(path.read_text())
+            raw = json.loads(path.read_text(encoding="utf-8"))
             # 支持两种格式：
             # 1. {"mcpServers": {"name": {...}}}
             # 2. {"name": {...}}

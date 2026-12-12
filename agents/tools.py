@@ -251,7 +251,7 @@ def _resolve_tool_path(raw_path: str, *, must_exist: bool = True) -> Path:
 def _read_file(inp:dict) -> str:
     try:
         path = _resolve_tool_path(inp["file_path"])
-        content = path.read_text(errors="replace")
+        content = path.read_text(encoding="utf-8", errors="replace")
         lines = content.split("\n")
         numbered = "\n".join(f"{i + 1:4d} | {line}" for i, line in enumerate(lines))
         return numbered
@@ -262,7 +262,7 @@ def _write_file(inp:dict) -> str:
     try:
         path = _resolve_tool_path(inp["file_path"], must_exist=False)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(inp["content"])
+        path.write_text(inp["content"], encoding="utf-8")
         _auto_update_memory_index(str(path))
         lines = inp["content"].split("\n")
         line_count = len(lines)
@@ -274,26 +274,26 @@ def _write_file(inp:dict) -> str:
 
 def _auto_update_memory_index(file_path:str) -> None:
     try:
-        mem_dir = str(get_memory_dir())
-        if file_path.startswith(mem_dir) and file_path.endswith(".md") and not file_path.endswith("MEMORY.md"):
-            mem_path = Path(mem_dir)
+        mem_path = get_memory_dir().resolve()
+        resolved_target = Path(file_path).resolve()
+        if resolved_target.parent == mem_path and resolved_target.suffix == ".md" and resolved_target.name != "MEMORY.md":
             lines = ["# Memory Index", ""]
             for f in sorted(mem_path.glob("*.md")):
                 if f.name == "MEMORY.md":
                     continue
                 try:
-                    raw = f.read_text()
+                    raw = f.read_text(encoding="utf-8")
                     name_match = re.search(r"^name:\s*(.+)$", raw, re.MULTILINE)
                     type_match = re.search(r"^type:\s*(.+)$", raw, re.MULTILINE)
                     desc_match = re.search(r"^description:\s*(.+)$", raw, re.MULTILINE)
                     if name_match and type_match:
                         n = name_match.group(1).strip()
                         t = type_match.group(1).strip()
-                        d = desc_match.group(1).strip()
-                        lines.append(f"- **[{n}]({f.name})** ({t}) — {d}")
+                        d = desc_match.group(1).strip() if desc_match else ""
+                        lines.append(f"- **[{n}]({f.name})** ({t})" + (f" — {d}" if d else ""))
                 except Exception:
                     pass
-            (mem_path / "MEMORY.md").write_text("\n".join(lines))
+            (mem_path / "MEMORY.md").write_text("\n".join(lines), encoding="utf-8")
     except Exception:
         pass
 
@@ -334,7 +334,7 @@ def _generate_diff(old_content: str, old_string: str, new_string: str) -> str:
 def _edit_file(inp: dict) -> str:
     try:
         path = _resolve_tool_path(inp["file_path"])
-        content = path.read_text(errors="replace")
+        content = path.read_text(encoding="utf-8", errors="replace")
 
         actual = _find_actual_string(content, inp["old_string"])
         if not actual:
@@ -345,7 +345,7 @@ def _edit_file(inp: dict) -> str:
             return f"Error: old_string found {occurrences} times in {inp['file_path']}. Must be unique."
 
         new_content = content.replace(actual, inp["new_string"], 1)
-        path.write_text(new_content)
+        path.write_text(new_content, encoding="utf-8")
 
         diff = _generate_diff(content, actual, inp["new_string"])
 
@@ -432,7 +432,7 @@ def _grep_python(pattern: str, directory: str, include: str | None) -> str:
             if include_pattern and not fnmatch.fnmatch(name, include_pattern):
                 continue
             try:
-                text = Path(full).read_text(errors="replace")
+                text = Path(full).read_text(encoding="utf-8", errors="replace")
                 for i, line in enumerate(text.split("\n")):
                     if regex.search(line):
                         matches.append(f"{full}:{i+1}:{line}")
@@ -549,7 +549,7 @@ def _load_settings(file_path: Path) -> dict | None:
     if not file_path.exists():
         return None
     try:
-        return json.loads(file_path.read_text())
+        return json.loads(file_path.read_text(encoding="utf-8"))
     except Exception:
         return None
 

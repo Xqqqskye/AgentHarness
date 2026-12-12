@@ -164,7 +164,7 @@ async def run_repl(agent: Agent) -> None:
 
     def handle_sigint(sig, frame):
         nonlocal sigint_count
-        if agent._aborted is False and agent._output_buffer is not None:
+        if not agent._aborted and (agent.is_processing or agent._output_buffer is not None):
             # Agent is processing
             agent.abort()
             print_interrupted()

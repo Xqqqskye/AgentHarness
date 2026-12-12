@@ -127,9 +127,12 @@ def _replay_matrix(evaluation: dict) -> list[dict]:
         return []
     summary = evaluation.get("eval") or {}
     rules = [rule["rule_id"] for rule in summary.get("rules", [])]
+    active_vid = ((evaluation.get("artifacts") or {}).get("promotion") or {}).get("candidate", {}).get("variant_id", "")
+    valid_vids = {"current_active", active_vid} - {""}
     rows: dict[str, dict] = {}
     for item in _read_jsonl_file(path / "judgments.jsonl"):
-        if item.get("variant_id") != "current_active" or not item.get("sample_id"):
+        vid = str(item.get("variant_id") or "")
+        if (vid not in valid_vids and not vid.startswith("current-")) or not item.get("sample_id"):
             continue
         rows.setdefault(item["sample_id"], {})[item.get("rule_id")] = bool(item.get("passed"))
     return [

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import os
@@ -512,7 +513,9 @@ class Agent:
             print_assistant_text(text)
 
     def _build_fold_guidance_section(self) -> str:
-        if self._custom_system_prompt is not None:
+        if self.is_sub_agent:
+            return ""
+        if not any(t.get("name") == "compact_context" for t in self.tools):
             return ""
         utilization = self.last_input_token_count / self.effective_window if self.effective_window else 0.0
         last_fold = "never" if not self._fold_last_time else f"{int((time.time() - self._fold_last_time) / 60)}m ago"
@@ -527,10 +530,19 @@ class Agent:
         )
 
     def _refresh_runtime_system_prompt(self) -> None:
-        if self._custom_system_prompt is not None:
+        if self.is_sub_agent and self._custom_system_prompt is not None:
+            self._system_prompt = self._custom_system_prompt
+            if self.use_openai and self._openai_messages:
+                self._openai_messages[0]["content"] = self._system_prompt
             return
-        self._base_system_prompt = build_system_prompt()
+        if self._custom_system_prompt is not None:
+            from .skills import build_skill_descriptions
+            self._base_system_prompt = f"{self._custom_system_prompt.rstrip()}\n\n{build_skill_descriptions()}"
+        else:
+            self._base_system_prompt = build_system_prompt()
         if self.permission_mode == "plan":
+            if not self._plan_file_path:
+                self._plan_file_path = self._generate_plan_file_path()
             self._system_prompt = self._base_system_prompt + self._build_plan_mode_prompt()
         else:
             self._system_prompt = self._base_system_prompt
@@ -557,10 +569,29 @@ class Agent:
         self._last_tool_name = ""
 
     def _looks_like_tool_failure(self, tool_name: str, raw: str, result: str) -> bool:
-        text = f"{raw}\n{result}".lower()
-        if any(marker in text for marker in ("error", "denied", "timed out", "timeout")):
+        sample = str(raw if raw else result).strip()
+        lower = sample.lower()
+        failure_prefixes = (
+            "error:",
+            "error ",
+            "action denied:",
+            "user denied",
+            "unknown tool:",
+            "unknown skill:",
+            "sub-agent error:",
+            "skill fork error:",
+            "warning:",
+        )
+        if lower.startswith(failure_prefixes):
             return True
-        if tool_name == "compact_context" and "no context compaction" in text:
+        if sample.startswith("{"):
+            try:
+                parsed = json.loads(sample)
+                if isinstance(parsed, dict) and (parsed.get("ok") is False or "error" in parsed):
+                    return True
+            except Exception:
+                pass
+        if tool_name == "compact_context" and "no context compaction" in lower:
             return True
         return False
 
@@ -624,18 +655,24 @@ class Agent:
             return False
 
     async def _confirm_background_online_skill_write(self, summary: str) -> bool:
+        if self.permission_mode not in {"bypassPermissions", "acceptEdits"}:
+            return False
         if self._scoped_tools:
             from .skills import get_skill_by_name
 
-            if not summary.startswith("online skill evolution: merge "):
-                return False
-            name = summary.removeprefix("online skill evolution: merge ")
-            skill = get_skill_by_name(name)
-            if name not in {"product-research", "listing-writer"} or not skill or skill.source != "project":
-                return False
-            if Path(skill.skill_dir).resolve() != Path.cwd().resolve() / ".evo" / "skills" / name:
-                return False
-        return self.permission_mode in {"bypassPermissions", "acceptEdits"}
+            if summary.startswith("online skill evolution: merge "):
+                name = summary.removeprefix("online skill evolution: merge ").strip()
+                skill = get_skill_by_name(name)
+                if not skill or skill.source != "project":
+                    return False
+                skills_root = (Path.cwd().resolve() / ".evo" / "skills")
+                if Path(skill.skill_dir).resolve().parent != skills_root:
+                    return False
+                return True
+            if summary.startswith("online skill evolution: add "):
+                return True
+            return False
+        return True
 
     def _online_evolution_enabled(self) -> bool:
         raw = os.environ.get("EVO_AUTO_SKILL_EVOLUTION", "1").strip().lower()
@@ -1148,7 +1185,10 @@ class Agent:
             return "Action denied: report writing is disabled in plan mode."
         if self._scoped_tools and len(self._turn_tool_trace) < 100:
             # Trace calls without storing tool payloads or customer-provided excerpts.
-            hints = {"category", "platform", "product_id", "price_range", "max_stars", "skill_name", "description"}
+            hints = {
+                "category", "platform", "product_id", "price_range", "max_stars",
+                "skill_name", "description", "query", "product_name", "freshness", "limit", "type",
+            }
             args = {key: str(val)[:160] for key, val in inp.items() if key in hints}
             entry = {"tool": name, "args": args}
             self._turn_tool_trace.append(entry)
@@ -1223,9 +1263,12 @@ class Agent:
             print_sub_agent_start("skill-fork", inp.get("skill_name", ""))
             sub_agent = Agent(
                 model=self.model,
-                api_base=str(self._openai_client.base_url) if self.use_openai and self._openai_client else None,
+                api_base=self._api_base,
+                anthropic_base_url=self._anthropic_base_url,
+                api_key=self._api_key,
                 custom_system_prompt=result["prompt"],
                 custom_tools=tools,
+                mcp_servers=set() if self._scoped_tools else None,
                 is_sub_agent=True,
                 permission_mode="plan" if self.permission_mode == "plan" else "bypassPermissions",
             )
@@ -1238,6 +1281,10 @@ class Agent:
             except Exception as e:
                 print_sub_agent_end("skill-fork", inp.get("skill_name", ""))
                 return f"Skill fork error: {e}"
+            finally:
+                client = sub_agent._openai_client or sub_agent._anthropic_client
+                if client:
+                    await client.close()
 
         return f'[Skill "{inp.get("skill_name", "")}" activated]\n\n{result["prompt"]}'
 
@@ -1257,11 +1304,17 @@ class Agent:
             if self.permission_mode != "plan":
                 return "Not in plan mode."
             plan_content = "(No plan file found)"
-            if self._plan_file_path and Path(self._plan_file_path).exists():
-                plan_content = self._plan_file_path
+            if self._plan_file_path and Path(self._plan_file_path).is_file():
+                try:
+                    plan_content = Path(self._plan_file_path).read_text(encoding="utf-8", errors="replace")
+                except Exception:
+                    plan_content = self._plan_file_path
             # 交互式审批流程（如果有审批函数）
             if self._plan_approval_fn:
-                result = self._plan_approval_fn(plan_content)
+                maybe_result = self._plan_approval_fn(plan_content)
+                result = await maybe_result if inspect.isawaitable(maybe_result) else maybe_result
+                if not isinstance(result, dict):
+                    result = {"choice": "execute" if result else "keep-planning"}
                 choice = result.get("choice", "manual-execute")
 
                 if choice =="keep-planning":
@@ -1280,13 +1333,11 @@ class Agent:
                     target_mode = self._pre_plan_mode or "default"
 
                 #离开计划模式
-                self._pre_plan_mode = target_mode
+                self.permission_mode = target_mode
                 self._pre_plan_mode = None
                 saved_plan_path = self._plan_file_path
                 self._plan_file_path = None
-                self._system_prompt = self._base_system_prompt
-                if self.use_openai and self._openai_messages:
-                    self._openai_messages[0]["content"] = self._system_prompt
+                self._refresh_runtime_system_prompt()
 
                 if choice == "clear-and-execute":
                     self._clear_history_keep_system()
@@ -1365,7 +1416,8 @@ class Agent:
             return f"Sub-agent error: {e}"
         finally:
             client = sub_agent._openai_client or sub_agent._anthropic_client
-            await client.close()
+            if client:
+                await client.close()
 
 #--------------Anthropic 后端---------------
     async def  _chat_anthropic(self, user_message: str) -> None:
@@ -1384,6 +1436,8 @@ class Agent:
                     user_message, sq,
                     self._already_surfaced_memories, self._session_memory_bytes,
                 )
+                if memory_prefetch and not memory_prefetch.settled:
+                    await asyncio.wait([memory_prefetch.task], timeout=2.0)
         while True:
             # 外部请求中止时，结束整个 agent loop。
             if self._aborted:
@@ -1546,10 +1600,14 @@ class Agent:
                 self._record_tool_outcome(tu.name, not self._looks_like_tool_failure(tu.name, raw, res))
 
                 if self._context_cleared:
-                    # 工具执行过程中如果清理了上下文，就把结果作为新的用户消息写入，
-                    # 并停止继续处理本轮剩余工具，避免旧上下文和新上下文混在一起。
+                    # 工具执行过程中如果清理了上下文，就把结果合并进最新的用户消息，
+                    # 避免产生连续两条 user 消息导致网关报错，并停止继续处理本轮剩余工具。
                     self._context_cleared = False
-                    self._anthropic_messages.append({"role": "user", "content": res})
+                    last_msg = self._anthropic_messages[-1] if self._anthropic_messages else None
+                    if last_msg and last_msg.get("role") == "user" and isinstance(last_msg.get("content"), str):
+                        last_msg["content"] = f"{last_msg['content']}\n\n{res}"
+                    else:
+                        self._anthropic_messages.append({"role": "user", "content": res})
                     context_break = True
                     break
 
@@ -1582,13 +1640,15 @@ class Agent:
         async def _do():
             max_output =  _get_max_output_tokens(self.model)
 
+            active_tools = _sanitize_for_utf8(get_active_tool_definitions(self.tools))
             create_params: dict[str, Any] = {
                 "model": self.model,
                 "max_tokens": max_output if self._thinking_mode != "disabled" else 16384,
                 "system": _safe_utf8_text(self._system_prompt),
-                "tools": _sanitize_for_utf8(get_active_tool_definitions(self.tools)),
                 "messages": _sanitize_for_utf8(self._anthropic_messages),
             }
+            if active_tools:
+                create_params["tools"] = active_tools
             #如果开启了思考模式，就给 Anthropic 请求加上 thinking 参数。
             if self._thinking_mode  in ("adaptive", "enabled"):
                 create_params["thinking"]={"type": "enabled", "budget_tokens": max_output - 1}
@@ -1678,6 +1738,8 @@ class Agent:
                     user_message, sq,
                     self._already_surfaced_memories, self._session_memory_bytes,
                 )
+                if memory_prefetch and not memory_prefetch.settled:
+                    await asyncio.wait([memory_prefetch.task], timeout=2.0)
 
         while True:
             if self._aborted:
@@ -1737,6 +1799,13 @@ class Agent:
             budget = self._check_budget()
             if budget["exceeded"]:
                 print_info(f"Budget exceeded: {budget['reason']}")
+                for tc in tool_calls:
+                    if tc.get("type") == "function" and tc.get("id"):
+                        self._openai_messages.append({
+                            "role": "tool",
+                            "tool_call_id": tc["id"],
+                            "content": f"Tool execution skipped: {budget['reason']}",
+                        })
                 break
 
             oai_checked: list[dict] = []
@@ -1773,59 +1842,69 @@ class Agent:
                     self._confirmed_paths.add(perm["message"])
                 oai_checked.append({"tc": tc, "fn": fn_name, "inp": inp, "allowed": True})
 
-                oai_batches: list[dict] = []
-                for ct in oai_checked:
-                    safe = ct["allowed"] and ct["fn"] in CONCURRENCY_SAFE_TOOLS
-                    if safe and oai_batches and oai_batches[-1]["concurrent"]:
-                        oai_batches[-1]["items"].append(ct)
-                    else:
-                        oai_batches.append({"concurrent": safe, "items": [ct]})
+            oai_batches: list[dict] = []
+            for ct in oai_checked:
+                safe = ct["allowed"] and ct["fn"] in CONCURRENCY_SAFE_TOOLS
+                if safe and oai_batches and oai_batches[-1]["concurrent"]:
+                    oai_batches[-1]["items"].append(ct)
+                else:
+                    oai_batches.append({"concurrent": safe, "items": [ct]})
 
-                oai_context_break = False
-                for batch in oai_batches:
-                    if oai_context_break or self._aborted:
-                        break
+            oai_context_break = False
+            for batch in oai_batches:
+                if oai_context_break or self._aborted:
+                    break
 
-                    if batch["concurrent"]:
-                        async def _run_oai_safe(ct_item: dict) -> tuple[dict, str]:
+                if batch["concurrent"]:
+                    async def _run_oai_safe(ct_item: dict) -> tuple[dict, str]:
+                        try:
                             raw = await self._execute_tool_call(ct_item["fn"], ct_item["inp"])
-                            raw = _safe_utf8_text(raw)
-                            res = self._persist_large_result(ct_item["fn"], raw)
-                            print_tool_result(ct_item["fn"], res)
-                            return ct_item, res
+                        except Exception as e:
+                            raw = f"Error executing tool: {e}"
+                        raw = _safe_utf8_text(raw)
+                        res = self._persist_large_result(ct_item["fn"], raw)
+                        print_tool_result(ct_item["fn"], res)
+                        return ct_item, res
 
-                        results = await asyncio.gather(*[_run_oai_safe(ct) for ct in batch["items"]])
-                        for ct_item, res in results:
-                            self._record_tool_outcome(
-                                ct_item["fn"],
-                                not self._looks_like_tool_failure(ct_item["fn"], "", res),
-                            )
+                    results = await asyncio.gather(*[_run_oai_safe(ct) for ct in batch["items"]])
+                    for ct_item, res in results:
+                        self._record_tool_outcome(
+                            ct_item["fn"],
+                            not self._looks_like_tool_failure(ct_item["fn"], "", res),
+                        )
+                        self._openai_messages.append(
+                            {"role": "tool", "tool_call_id": ct_item["tc"]["id"], "content": res})
+                else:
+                    for ct in batch["items"]:
+                        if not ct["allowed"]:
                             self._openai_messages.append(
-                                {"role": "tool", "tool_call_id": ct_item["tc"]["id"], "content": res})
-                    else:
-                        for ct in batch["items"]:
-                            if not ct["allowed"]:
-                                self._openai_messages.append(
-                                    {"role": "tool", "tool_call_id": ct["tc"]["id"], "content": ct["result"]})
-                                continue
+                                {"role": "tool", "tool_call_id": ct["tc"]["id"], "content": ct["result"]})
+                            continue
 
+                        try:
                             raw = await self._execute_tool_call(ct["fn"], ct["inp"])
-                            raw = _safe_utf8_text(raw)
-                            res = self._persist_large_result(ct["fn"], raw)
-                            print_tool_result(ct["fn"], res)
-                            self._record_tool_outcome(
-                                ct["fn"],
-                                not self._looks_like_tool_failure(ct["fn"], raw, res),
-                            )
+                        except Exception as e:
+                            raw = f"Error executing tool: {e}"
+                        raw = _safe_utf8_text(raw)
+                        res = self._persist_large_result(ct["fn"], raw)
+                        print_tool_result(ct["fn"], res)
+                        self._record_tool_outcome(
+                            ct["fn"],
+                            not self._looks_like_tool_failure(ct["fn"], raw, res),
+                        )
 
-                            if self._context_cleared:
-                                self._context_cleared = False
+                        if self._context_cleared:
+                            self._context_cleared = False
+                            last_msg = self._openai_messages[-1] if self._openai_messages else None
+                            if last_msg and last_msg.get("role") == "user" and isinstance(last_msg.get("content"), str):
+                                last_msg["content"] = f"{last_msg['content']}\n\n{res}"
+                            else:
                                 self._openai_messages.append({"role": "user", "content": res})
-                                oai_context_break = True
-                                break
+                            oai_context_break = True
+                            break
 
-                            self._openai_messages.append(
-                                {"role": "tool", "tool_call_id": ct["tc"]["id"], "content": res})
+                        self._openai_messages.append(
+                            {"role": "tool", "tool_call_id": ct["tc"]["id"], "content": res})
 
             self._context_cleared = False
             self._refresh_runtime_system_prompt()
@@ -1833,13 +1912,22 @@ class Agent:
 
     async def _call_openai_stream(self) -> dict:
         async def _do():
-            stream = await self._openai_client.chat.completions.create(
-                model=self.model,
-                tools=_sanitize_for_utf8(_to_openai_tools(get_active_tool_definitions(self.tools))),
-                messages=_sanitize_for_utf8(self._openai_messages),
-                stream=True,
-                stream_options={"include_usage": True},
-            )
+            active_tools = _sanitize_for_utf8(_to_openai_tools(get_active_tool_definitions(self.tools)))
+            oai_kwargs: dict[str, Any] = {
+                "model": self.model,
+                "messages": _sanitize_for_utf8(self._openai_messages),
+                "stream": True,
+                "stream_options": {"include_usage": True},
+            }
+            if active_tools:
+                oai_kwargs["tools"] = active_tools
+            try:
+                stream = await self._openai_client.chat.completions.create(**oai_kwargs)
+            except openai.BadRequestError as exc:
+                if "stream_options" not in str(exc).lower():
+                    raise
+                oai_kwargs.pop("stream_options", None)
+                stream = await self._openai_client.chat.completions.create(**oai_kwargs)
 
             content = ""
             first_text = True

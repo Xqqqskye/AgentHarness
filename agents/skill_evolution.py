@@ -328,7 +328,7 @@ def create_skill_file(
     if tools:
         meta["allowed-tools"] = tools
 
-    skill_dir.mkdir(parents=True, exist_ok=False)
+    skill_dir.mkdir(parents=True, exist_ok=True)
     body = _skill_body(instructions, evidence)
     skill_file.write_text(format_frontmatter(meta, body), encoding="utf-8")
 
@@ -411,20 +411,21 @@ def evolve_skill_file(
     if when_to_use.strip():
         meta["when-to-use"] = re.sub(r"\s+", " ", when_to_use.strip())
     if tags:
-        existing_tags = [part.strip() for part in str(meta.get("tags") or "").split(",") if part.strip()]
-        merged_tags = existing_tags[:]
-        for tag in tags:
-            normalized = re.sub(r"\s+", "-", str(tag).strip())
+        existing_tags = [
+            part.strip().strip("[]\"'")
+            for part in str(meta.get("tags") or "").strip("[]").split(",")
+            if part.strip().strip("[]\"'")
+        ]
+        merged_tags = []
+        for tag in existing_tags + list(tags):
+            normalized = re.sub(r"\s+", "-", str(tag).strip().strip("[]\"'"))
             if normalized and normalized not in merged_tags:
                 merged_tags.append(normalized)
         if merged_tags:
             meta["tags"] = ",".join(merged_tags[:12])
 
     if instructions.strip():
-        new_body = _skill_body(instructions.strip())
-        note = _append_evolution_note("", lesson, rationale).strip()
-        if note:
-            new_body = new_body.rstrip() + "\n\n" + note + "\n"
+        new_body = _append_evolution_note(_skill_body(instructions.strip()), lesson, rationale)
     else:
         new_body = _append_evolution_note(parsed.body, lesson, rationale)
     skill_file.write_text(format_frontmatter(meta, new_body), encoding="utf-8")

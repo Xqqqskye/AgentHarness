@@ -60,6 +60,47 @@ SELLING_POINT_KEYWORDS = (
 )
 
 
+PAIN_KEYWORDS = (
+    "差评", "缺点", "避坑", "踩坑", "吐槽", "退货", "翻车", "智商税", "后悔",
+    "问题", "故障", "漏水", "噪音", "异味", "难洗", "难清洗", "不建议", "鸡肋",
+    "异响", "松动", "卡顿", "掉漆", "太吵", "升温慢", "不耐用", "售后", "投诉",
+)
+
+SPAM_PATTERNS = (
+    "比价网", "优惠价", "拍1发", "领券", "券后", "白菜价", "折扣网", "羊毛", "优惠券",
+)
+
+
+def _clean_review_target(target: str) -> str:
+    text = re.sub(r"[-_|｜]\s*[^-_|｜]{2,20}$", "", target.strip())
+    text = re.sub(r"(推荐|横评|盘点|排行榜|top\d+|测评|评测|怎么样|好不好)", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:60] or target.strip()[:60]
+
+
+def _is_coupon_spam(item: dict) -> bool:
+    blob = f"{item.get('site', '')} {item.get('title', '')} {item.get('snippet', '')}"
+    spam_hits = sum(1 for kw in SPAM_PATTERNS if kw in blob)
+    pain_hits = sum(1 for kw in PAIN_KEYWORDS if kw in blob)
+    return spam_hits >= 1 and pain_hits == 0
+
+
+def _pain_score(item: dict) -> int:
+    blob = f"{item.get('title', '')} {item.get('summary', '')} {item.get('snippet', '')}"
+    return sum(2 if kw in item.get("title", "") else 1 for kw in PAIN_KEYWORDS if kw in blob)
+
+
+def _extract_pain_excerpt(text: str, limit: int = 320) -> str:
+    if not text:
+        return ""
+    sentences = re.split(r"(?<=[。！？!?;\n])", text)
+    matched = [s.strip() for s in sentences if any(kw in s for kw in PAIN_KEYWORDS)]
+    if matched:
+        joined = " ".join(matched)
+        return joined[:limit] + ("…" if len(joined) > limit else "")
+    return text[:limit] + ("…" if len(text) > limit else "")
+
+
 def _extract_highlights(text: str, limit: int = 4) -> list[str]:
     if not text:
         return []
@@ -220,6 +261,8 @@ class BochaCatalog:
 
         products: list[dict] = []
         for item in res["results"]:
+            if _is_coupon_spam(item):
+                continue
             combined = f"{item['title']} {item['summary']}"
             price = _extract_cny_price(combined)
             if price_range.strip() and price is not None:
@@ -269,22 +312,41 @@ class BochaCatalog:
         target = target.strip()
         if not 1 <= len(target) <= 120:
             raise ValueError("商品或品类名称须为 1 到 120 字")
-        query = f"{target} 差评 缺点 避坑 吐槽 退货 知乎 什么值得买"
-        res = self.web_search(query=query, freshness="oneYear", limit=limit)
+        clean_target = _clean_review_target(target)
+        query = f"{clean_target} 差评 缺点 踩坑 吐槽 退货 知乎 什么值得买"
+        res = self.web_search(query=query, freshness="oneYear", limit=min(20, max(limit * 2, 12)))
+
+        candidates = [item for item in res["results"] if not _is_coupon_spam(item)]
+        scored = sorted(candidates, key=_pain_score, reverse=True)
+        strong = [item for item in scored if _pain_score(item) > 0]
+
+        if len(strong) < 2:
+            fallback_query = f"{clean_target} 缺点 问题 后悔 不建议 投诉"
+            fallback_res = self.web_search(query=fallback_query, freshness="oneYear", limit=10)
+            seen_urls = {item.get("url") or item.get("title") for item in scored}
+            for item in fallback_res["results"]:
+                key = item.get("url") or item.get("title")
+                if key in seen_urls or _is_coupon_spam(item):
+                    continue
+                seen_urls.add(key)
+                scored.append(item)
+            scored.sort(key=_pain_score, reverse=True)
+
         reviews = [
             {
                 "stars": 2,
                 "source": item["site"] or "全网口碑",
                 "title": item["title"],
                 "url": item["url"],
-                "quote": item["summary"] or item["snippet"],
+                "quote": _extract_pain_excerpt(item["summary"] or item["snippet"]),
+                "pain_score": _pain_score(item),
                 "date": item["date"],
             }
-            for item in res["results"]
+            for item in scored[:limit]
         ]
         return {
             **self._metadata(),
-            "target": target,
+            "target": clean_target,
             "query": query,
             "reviews": reviews,
         }
