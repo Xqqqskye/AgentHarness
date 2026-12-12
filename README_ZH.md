@@ -2,7 +2,7 @@
 
 # EvoHarness
 
-**9,000 行纯 Python 实现的「玻璃盒」自进化 Agent Runtime：看得见的记忆折叠、可审计的技能进化、可回放的在线评测。**
+**电商选品与竞品调研工作台，由可透视、可自进化的 Python Agent Runtime 驱动。**
 
 [![在线演示](https://img.shields.io/badge/在线体验-EvoHarness_Studio-10b981?style=for-the-badge)](https://xqqqskye.github.io/AgentHarness/)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-38bdf8?style=for-the-badge)](https://www.python.org/)
@@ -11,6 +11,42 @@
 [English](README.md) · [简体中文](README_ZH.md) · [在线交互 Demo（免 API Key）](https://xqqqskye.github.io/AgentHarness/)
 
 </div>
+
+---
+
+## 电商选品演示
+
+1. 点击 **家用咖啡机全链路选品**，比较入门、中端和高端 10 款样品，查看榜单、卖点矩阵、原文证据和待验证机会。
+2. 点击 **差评反馈触发 Skill 自进化**，查看低星评论规则的版本差异与对话来源。再运行回放评测，对比原版和候选报告。
+3. 点击 **基于 Memory 结论撰写 Listing**，从项目调研中提取痛点，生成标题和五点描述草稿。可将选品报告导出为 Markdown。
+
+| 业务步骤 | EvoHarness 实现 |
+| --- | --- |
+| 查榜单、读详情、提取差评、保存报告 | `mcp_servers/ecommerce_mcp.py` 的四个 stdio MCP 工具 |
+| 执行选品与文案工作流 | `.evo/skills/` 内的 `product-research` 和 `listing-writer` |
+| 记住价格带和已完成调研 | 操作系统用户级偏好与 `.evo/research/` 项目报告 |
+| 对比三档产品 | 子 Agent 根据提供的商品证据分块分析 |
+| 持续改进选品方法 | 会话折叠、反馈溯源、Skill 版本和 Replay × Rules 评测 |
+
+## 查询真实店铺数据
+
+从项目根目录运行 `python -m web_server`，打开 [本地工作台](http://127.0.0.1:8765/)。页面上方的 **查询商品** 无需模型 API Key，支持输入 `家用咖啡机` 或英文关键词，以及可选的价格区间（如 `800-1500`）。默认通过 [WooCommerce Store API](https://developer.woocommerce.com/docs/apis/store-api/) 查询美国 [1st-line Equipment](https://www.1st-line.com/) 的公开店铺目录，价格以 USD 计。结果按店内热度排列，商品页和查询时间随结果返回。月销量、退货率和全平台排名不在该接口范围内。
+
+配置模型 API Key 后，可在 Live 中用对话查询详情、检查公开低星评论和撰写报告。可通过 `EVO_ECOMMERCE_WOO_URL` 指定开放 Store API 的店铺 HTTPS 根网址。`EVO_ECOMMERCE_CATALOG` 也可导入有权使用的 [目录 JSON](web/ecommerce-data.json)，设置时优先于在线店铺。线上静态 Demo 使用合成数据。Live 只加载电商 MCP，计划模式禁止写入报告，项目报告可在新会话召回。
+
+### 淘宝、天猫、京东和拼多多
+
+在项目根目录的本地 `.env` 填写平台凭据后，重启工作台，在 **商品数据源** 下拉框选择对应联盟，也可以在 Live 对话中指定平台。页面显示「待配置」时，表示当前缺少凭据。
+
+| 数据源 | 本地配置 | 销量相关指标 |
+| --- | --- | --- |
+| [淘宝联盟](https://pub.alimama.com/) | `EVO_TAOBAO_APP_KEY`、`EVO_TAOBAO_APP_SECRET`、`EVO_TAOBAO_ADZONE_ID`（推广位 PID 的最后一段数字） | 商品近 30 天销量，截至昨日 |
+| [京东联盟](https://union.jd.com/openplatform) | `EVO_JD_APP_KEY`、`EVO_JD_APP_SECRET`，应用需开通 `jd.union.open.goods.query` | 近 30 天引单量 |
+| [拼多多多多进宝](https://jinbao.pinduoduo.com/) | `EVO_PDD_CLIENT_ID`、`EVO_PDD_CLIENT_SECRET`、`EVO_PDD_PID`（完整推广位 ID） | 接口返回的「已拼」等展示文案 |
+
+两个联盟均查询推广商品，支持人民币价格筛选。商品链接、预估到手价或券后价按平台返回值展示。两个联盟商品接口均未提供竞品评论原文。申请权限请参阅 [淘宝联盟接入说明](https://open.alitrip.com/docs/doc.htm?articleId=118970&docType=1&treeId=713) 和 [京东联盟接入说明](https://jos.jd.com/jdunion)。
+
+多多进宝应用需开通商品搜索权限。价格筛选使用最低拼团价，单买价和券面额单独保留。商品详情使用接口返回的 `goods_sign`；响应没有商品直链时，可通过已开通的推广链接接口取得推广链接。多多进宝商品接口未提供竞品评论原文。若推广位要求关联备案参数，可另外填写 `EVO_PDD_CUSTOM_PARAMETERS`。 [多多进宝官方接入说明](https://funimg.pddpic.com/ddjb/2020-12-04/4f8c0c46-e2c3-40e4-bfee-5ac05ba96607.pdf#page=21)
 
 ---
 
@@ -70,7 +106,7 @@ EvoHarness 的定位是一个**精简、透明、可审计的通用 Agentic Harn
 
 ### 1. 免配置在线体验
 直接打开 **[EvoHarness Studio 在线演示](https://xqqqskye.github.io/AgentHarness/)**，无需 API Key 即可体验：
-- **Runtime X-Ray**：3 个一键演示剧本（长程记忆折叠 / 用户纠偏自进化 / Plan Mode 权限拦截）与右侧三层记忆透视；
+- **选品执行透视**：咖啡机调研、低星差评反馈、记忆驱动的 Listing 三个合成回放剧本；
 - **Skill Evolution & Eval Lab**：查看 `SKILL.md`、版本红绿 Diff、对话 Provenance 溯源、Replay × Rules 矩阵与 Champion 对比；
 - **Benchmarks**：GAIA / HLE 665 题成绩与消融柱状图。
 
@@ -101,8 +137,8 @@ MODEL=claude-sonnet-4-6
 启动 **EvoHarness Studio（Web 玻璃盒工作台）**：
 
 ```bash
-python -m web_server
-# 浏览器自动打开 http://127.0.0.1:8765（未配置 API Key 时自动进入 Demo 模式）
+python -m web_server --port 8765 --no-browser
+# 打开 http://127.0.0.1:8765（未配置 API Key 时自动进入 Demo 模式）
 ```
 
 或启动 **命令行 REPL**：

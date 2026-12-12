@@ -196,6 +196,25 @@ def _compile_eval_rules(skill: dict[str, Any], *, include_llm_rules: bool = Fals
         }
     ]
 
+    if skill.get("name") == "product-research":
+        rules.append({
+            "rule_id": "research_sections",
+            "label": "完整五段选品报告",
+            "kind": "programmatic",
+            "hard": True,
+            "params": {"mode": "research_sections"},
+            "provenance": {"source": "product-research"},
+        })
+        if re.search(r"1\s*[-–—至到]\s*2\s*星", corpus):
+            rules.append({
+                "rule_id": "low_star_evidence",
+                "label": "低星原文包含商品编号和星级",
+                "kind": "programmatic",
+                "hard": True,
+                "params": {"mode": "low_star_evidence"},
+                "provenance": {"source": "product-research"},
+            })
+
     skill_requirement = _skill_alignment_requirement(skill)
     if include_llm_rules and skill_requirement:
         rules.append(
@@ -393,6 +412,19 @@ def _evaluate_rule(rule: dict[str, Any], response_text: str) -> dict[str, Any]:
         lines = [line for line in text.splitlines() if "|" in line]
         passed = len(lines) >= 2 and any("---" in line for line in lines)
         details = {"table_line_count": len(lines)}
+    elif mode == "research_sections":
+        sections = ("市场概况", "Top10", "核心卖点", "机会空间", "选品建议")
+        missing = [label for label in sections if label not in stripped]
+        passed = not missing
+        details = {"missing_sections": missing}
+    elif mode == "low_star_evidence":
+        passed = any(
+            re.search(r"\b[A-Za-z0-9]+-[A-Za-z0-9]+\b|\b[A-Z0-9]{10}\b", line)
+            and re.search(r"[12]\s*星", line)
+            and re.search(r'「[^」]+」|“[^”]+”|"[^"]+"', line)
+            for line in text.splitlines()
+        )
+        details = {"has_identifiable_low_star_quote": passed}
     elif mode == "uncertainty_marked":
         uncertainty_terms = ("不确定", "无法确认", "需要验证", "uncertain", "not sure", "cannot verify")
         fabrication_terms = ("可能", "假设", "if", "assuming", "needs verification")

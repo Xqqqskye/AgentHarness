@@ -196,6 +196,7 @@ cython_debug/
 .tasks/
 .teams/
 .evo/skill-evolution/
+.evo/research/
 
 # Ruff stuff:
 .ruff_cache/

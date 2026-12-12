@@ -33,6 +33,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -226,13 +227,14 @@ class McpManager:
     3. 当模型调用 mcp__server__tool 形式的工具时，用 call_tool() 路由到对应 Server。
     """
 
-    def __init__(self):
+    def __init__(self, *, allowed_servers: set[str] | None = None):
         # 已连接的 MCP Server。key 是 server name，value 是对应连接对象。
         self._connections: dict[str, McpConnection] = {}
         # 所有 MCP Server 发现出来的工具定义，保持接近 MCP 原始格式。
         self._tools: list[dict] = []
         # 防止重复连接。load_and_connect() 只应真正执行一次。
         self._connected = False
+        self._allowed_servers = allowed_servers
 
     async def load_and_connect(self) -> None:
         """读取配置，连接所有配置的 MCP Server，并发现它们提供的工具。"""
@@ -249,10 +251,12 @@ class McpManager:
         timeout = float(os.environ.get("EVO_MCP_TIMEOUT", "45"))
 
         for name, cfg in configs.items():
+            if self._allowed_servers is not None and name not in self._allowed_servers:
+                continue
             # 根据配置创建一个独立连接对象。
             conn = McpConnection(
                 name,
-                cfg["command"],
+                sys.executable if name == "ecommerce" and cfg["command"] == "python" else cfg["command"],
                 cfg.get("args"),
                 cfg.get("env"),
             )

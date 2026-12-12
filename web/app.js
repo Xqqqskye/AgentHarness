@@ -1,14 +1,20 @@
 (() => {
-  const DEMO = window.EVO_DEMO_DATA;
+  const DEMO = { ...window.EVO_DEMO_DATA, ...window.EVO_ECOMMERCE };
   const state = {
     mode: "demo", // "live" | "demo"
     liveAvailable: false,
     liveConfigured: false,
+    catalog: null,
+    marketplaces: [],
     activeTab: "runtime",
     memoryTab: "episode",
     inspectorTab: "doc",
     runtime: structuredClone(DEMO.runtime),
-    foldedMemory: structuredClone(DEMO.folded_memory),
+    foldedMemory: null,
+    memoryHits: [],
+    lastReport: "",
+    liveReport: "",
+    demo: { report: "", evolved: false },
     skills: structuredClone(DEMO.skills),
     selectedSkillName: DEMO.skills[0]?.name || "",
     evalReport: null,
@@ -52,10 +58,16 @@
     renderScenarios();
     renderBenchmarks();
 
+    if (!["localhost", "127.0.0.1"].includes(location.hostname)) {
+      await switchMode("demo");
+      return;
+    }
     try {
       const status = await api("/api/status");
       state.liveAvailable = true;
       state.liveConfigured = Boolean(status.configured);
+      state.catalog = status.catalog;
+      state.marketplaces = status.marketplaces || [];
       if (state.liveConfigured) {
         await switchMode("live", status);
       } else {
@@ -79,31 +91,130 @@
       toggleBtn.textContent = "切换 Demo 演示";
       try {
         const status = prefetchedStatus || (await api("/api/status"));
+        state.catalog = status.catalog;
+        state.marketplaces = status.marketplaces || [];
         const [studio, skillsRes, evalRes] = await Promise.all([
           api("/api/studio/state"),
           api("/api/skills"),
           api("/api/eval/report"),
         ]);
         state.runtime = { ...status, ...(studio.runtime || {}) };
-        state.foldedMemory = studio.folded_memory || DEMO.folded_memory;
-        state.skills = skillsRes.skills?.length ? skillsRes.skills : structuredClone(DEMO.skills);
+        state.foldedMemory = studio.folded_memory;
+        state.memoryHits = studio.memory_hits || [];
+        state.skills = skillsRes.skills || [];
+        state.lastReport = state.liveReport;
         state.evalReport = evalRes.report || null;
+        const memories = await api("/api/memories");
+        setPreferences(memories.user);
         state.selectedSkillName = state.skills[0]?.name || "";
       } catch (err) {
+        await switchMode("demo");
         toast(`Live 状态拉取失败：${err.message}`);
+        return;
       }
     } else {
       pill.textContent = "INTERACTIVE DEMO";
       pill.className = "pill mode-pill demo";
       toggleBtn.textContent = state.liveConfigured ? "切回 Live 运行时" : "Demo 模式 (免 Key)";
-      state.runtime = structuredClone(DEMO.runtime);
-      state.foldedMemory = structuredClone(DEMO.folded_memory);
+      state.runtime = structuredClone(state.demo.runtime || DEMO.runtime);
+      state.foldedMemory = state.demo.folded || null;
+      state.memoryHits = state.demo.memoryHits || [];
+      state.lastReport = state.demo.report;
       state.skills = structuredClone(DEMO.skills);
+      if (state.demo.evolved) state.skills[0] = structuredClone(DEMO.evolved);
+      if (state.demo.evaluation) state.skills[0].eval = state.demo.evaluation;
+      setPreferences(state.demo.preferences);
       state.selectedSkillName = state.skills[0]?.name || "";
     }
 
+    renderCatalogSource();
     renderRuntimePanels();
     renderSkillLab();
+    $("#eval-meta-text").textContent = state.mode === "demo"
+      ? "用同一组合成回放验证原版与候选版。"
+      : "基于真实对话溯源，用程序规则和模型评审比较候选版本。";
+  }
+
+  function renderCatalogSource() {
+    const catalog = state.catalog;
+    const actual = catalog && !["synthetic-demo", "unavailable"].includes(catalog.source);
+    const search = $("#catalog-search");
+    search.hidden = (!actual && !state.marketplaces.length) || (state.mode === "demo" && state.liveConfigured);
+    const picker = search.elements.platform;
+    const selected = picker.value;
+    const options = [...(actual ? [{ ...catalog, platform: "" }] : []), ...state.marketplaces];
+    picker.replaceChildren(...options.map((source) => new Option(
+      `${source.name}${source.configured ? "" : "（待配置）"}`, source.platform
+    )));
+    if (options.some((source) => source.platform === selected)) picker.value = selected;
+    renderSelectedSource();
+    const source = [catalog?.name, catalog?.currency].filter(Boolean).join(" · ");
+    $("#stream-subtitle").textContent = search.hidden && state.mode === "demo" ? "合成数据演示" : "商品查询与选品分析";
+    $("#catalog-note").textContent = state.mode === "demo"
+      ? (search.hidden ? "Demo 的商品、销量与评论为合成数据。" : `上方可查询 ${source} 商品。以下选品剧本使用合成数据。`)
+      : (catalog?.source === "woocommerce-store-api" ? `${source} 公开目录。可查询商品、公开评分和评论，店铺未公开月销量。` : source);
+    $("#chat-input").placeholder = state.mode === "live"
+      ? "例如：用当前店铺的数据比较 3 款家用咖啡机，附原始链接"
+      : "例如：以后选品必须核对 1–2 星差评和原文证据";
+  }
+
+  function renderSelectedSource() {
+    const search = $("#catalog-search");
+    const key = search.elements.platform.value;
+    const source = key ? state.marketplaces.find((row) => row.platform === key) : state.catalog;
+    search.querySelector("button").disabled = state.busy || !source?.configured;
+    search.elements.price_range.placeholder = source?.currency ? `800-1500（${source.currency}，选填）` : "价格区间（选填）";
+    const credentials = {
+      "taobao-union-api": "App Key、App Secret 和推广位 ID",
+      "pdd-jinbao-api": "Client ID、Client Secret 和推广位 PID",
+    }[source?.source] || "App Key 和 App Secret";
+    $("#catalog-source-note").textContent = !source ? "" : !source.configured
+      ? `请在本地 .env 配置 ${source.name}的 ${credentials}，然后重启工作台。`
+      : key ? `${source.name} · 仅查询联盟推广商品 · 竞品评论原文不可用` : `${source.name}${source.currency ? ` · ${source.currency}` : ""}`;
+  }
+
+  function productLink(value, title) {
+    if (typeof value === "string" && /^https?:\/\//i.test(value)) {
+      return `<a href="${esc(value)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a>`;
+    }
+    return esc(title);
+  }
+
+  async function searchCatalog(event) {
+    event.preventDefault();
+    if (state.busy || event.currentTarget.querySelector("button").disabled) return;
+    const params = new URLSearchParams(new FormData(event.currentTarget));
+    for (const [key, value] of params) params.set(key, value.trim());
+    if (!params.get("q")) return;
+    setBusy(true);
+    try {
+      const result = await api(`/api/catalog/search?${params}`);
+      const priceLabels = { estimated_checkout: "预估到手价", coupon: "券后价", promotion: "促销价", listing: "销售价",
+        group: "最低拼团价" };
+      const rankingLabels = { store_popularity: "按店内热度排序", taobao_sales_30d: "按近 30 天销量排序（截至昨日）",
+        jd_attributed_orders_30d: "按近 30 天引单量排序", pdd_relevance: "按多多进宝综合排序" };
+      const rows = result.products.map((row) => {
+        const currency = row.currency || result.currency;
+        const price = row.price == null ? "价格未公开" : [priceLabels[row.price_basis], currency, row.price].filter((value) => value != null).join(" ");
+        const rating = row.rating == null ? (row.review_count == null ? "" : `${row.review_count} 条评论`) : `评分 ${row.rating}/5${row.review_count == null ? "" : `（${row.review_count} 条评论）`}`;
+        const sales = row.monthly_sales != null && result.source === "taobao-union-api" ? `近 30 天销量 ${row.monthly_sales}` : "";
+        const attributed = row.attributed_orders_30d != null ? `近 30 天引单量 ${row.attributed_orders_30d}` : "";
+        const coupon = row.coupon_amount != null ? `券面额 ${currency} ${row.coupon_amount}` : "";
+        const availability = row.purchasable === false ? "不可购买" : row.in_stock === false ? "缺货" : row.in_stock ? "有库存" : "";
+        return `<li>${productLink(row.url, row.title)} · ${esc([row.url_kind === "affiliate" ? "推广链接" : "", price, coupon, rating, sales, attributed, row.sales_hint, availability].filter(Boolean).join(" · "))}</li>`;
+      }).join("");
+      const date = result.collected_at ? new Date(result.collected_at).toLocaleString() : "";
+      const coverage = result.total == null ? `返回 ${result.products.length} 款` : `共 ${result.total} 款 · 显示 ${result.products.length} 款`;
+      appendTraceHtml(`<div class="msg-assistant">
+        <div class="msg-assistant-head"><strong>${esc(params.get("q"))} · ${esc(result.name || state.catalog.name)}</strong></div>
+        <p class="muted">${esc([coverage, rankingLabels[result.ranking_basis], date].filter(Boolean).join(" · "))}</p>
+        ${rows ? `<ol class="catalog-results">${rows}</ol>` : "<p>没有找到符合条件的商品。</p>"}
+      </div>`);
+    } catch (err) {
+      appendTraceHtml(`<div class="trace-step warn"><strong>商品查询失败</strong><br>${esc(err.message)}</div>`);
+    } finally {
+      setBusy(false);
+    }
   }
 
   /* ---------- Tab 1: Runtime X-Ray ---------- */
@@ -145,6 +256,11 @@
         .join("");
     }
 
+    $("#export-report").disabled = !state.lastReport;
+    $("#preferences-form").querySelector("button").disabled = state.mode === "live" && r.permission_mode === "plan";
+    $("#memory-hits").innerHTML = state.memoryHits.length
+      ? state.memoryHits.map((m) => `<div class="mem-box"><h4>${m.scope === "user" ? "用户" : "项目"} · ${esc(m.title)}</h4><div>${esc(m.summary)}</div></div>`).join("")
+      : '<p class="muted">本轮暂无长期记忆命中。</p>';
     renderMemoryInspector();
   }
 
@@ -152,6 +268,7 @@
     const mem = state.foldedMemory;
     const body = $("#memory-body");
     if (!mem) {
+      $("#memory-source-badge").textContent = "—";
       body.innerHTML = `<div class="muted">当前会话尚未触发记忆折叠，可点击“主动折叠记忆”体验。</div>`;
       return;
     }
@@ -169,7 +286,7 @@
       `;
     } else if (state.memoryTab === "working") {
       const wm = mem.working_memory || {};
-      const actions = (wm.next_actions || []).map((a) => `<li>${esc(a)}</li>`).join("");
+      const actions = (wm.next_actions || []).map((a) => `<li>${esc(typeof a === "string" ? a : a.description)}</li>`).join("");
       body.innerHTML = `
         <div class="mem-box"><h4>Immediate Goal</h4><div>${esc(wm.immediate_goal || "无阻塞子目标")}</div></div>
         <div class="mem-box"><h4>Challenges</h4><div>${esc(wm.current_challenges || "—")}</div></div>
@@ -215,14 +332,79 @@
     scroller.scrollTop = scroller.scrollHeight;
   }
 
+  function setPreferences(values = {}) {
+    const form = $("#preferences-form");
+    for (const key of ["platform", "price_range", "priorities"]) {
+      form.elements.namedItem(key).value = values[key] || "";
+    }
+  }
+
+  let catalog;
+  async function loadCatalog() {
+    if (!catalog) {
+      const response = await fetch("./ecommerce-data.json");
+      if (!response.ok) throw new Error("演示商品目录加载失败。");
+      catalog = await response.json();
+    }
+    return catalog;
+  }
+
+  function reportHtml(text) {
+    const rows = text.split("\n");
+    const html = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const line = rows[i].trim();
+      if (!line) continue;
+      if (/^\|.+\|$/.test(line)) {
+        const table = [];
+        while (i < rows.length && /^\|.+\|$/.test(rows[i].trim())) {
+          const cells = rows[i].trim().slice(1, -1).split("|").map((cell) => cell.trim());
+          if (!cells.every((cell) => /^:?-+:?$/.test(cell))) table.push(cells);
+          i += 1;
+        }
+        i -= 1;
+        const markup = (cells, tag) => `<tr>${cells.map((cell) => `<${tag}>${esc(cell)}</${tag}>`).join("")}</tr>`;
+        if (table.length) html.push(`<div class="table-wrap"><table class="data-table"><thead>${markup(table[0], "th")}</thead><tbody>${table.slice(1).map((cells) => markup(cells, "td")).join("")}</tbody></table></div>`);
+      } else if (/^#{1,6} /.test(line)) {
+        html.push(`<h3>${esc(line.replace(/^#+ /, ""))}</h3>`);
+      } else {
+        html.push(`<p>${esc(line).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")}</p>`);
+      }
+    }
+    return html.join("");
+  }
+
+  function setBusy(value) {
+    state.busy = value;
+    for (const button of $$(".scenario-card, #catalog-search button, #btn-send, #toggle-demo-btn, #reset-session-btn, #btn-trigger-fold, #permission-switch button, #run-eval-btn")) {
+      button.disabled = value;
+    }
+    for (const button of $$("[data-open-skill]")) button.disabled = value;
+    renderSelectedSource();
+  }
+
   async function playScenario(scenarioId) {
     const sc = DEMO.scenarios.find((s) => s.id === scenarioId);
     if (!sc || state.busy) return;
-    state.busy = true;
+    if (state.mode === "live") {
+      const prompt = scenarioId === "fold"
+        ? "请用当前数据源调研家用咖啡机。按店铺实际币种和价格分档，列出商品链接和库存状态，检查代表商品的 1–2 星公开评论并形成选品报告。缺失字段留空。"
+        : sc.prompt;
+      await handleSend(prompt);
+      return;
+    }
+    setBusy(true);
+    try {
+    const data = await loadCatalog();
+    if (scenarioId !== "fold" && !state.demo.report) {
+      toast("请先运行家用咖啡机全链路选品。");
+      return;
+    }
+    const played = DEMO.run(scenarioId, data, state.demo);
     appendTraceHtml(`<div class="msg-user">${esc(sc.prompt)}</div>`);
 
-    for (const step of sc.steps) {
-      await new Promise((r) => setTimeout(r, 360));
+    for (const step of played.steps) {
+      await new Promise((r) => setTimeout(r, 180));
       if (step.kind === "trace") {
         appendTraceHtml(`
           <div class="trace-step ${step.status === "warn" ? "warn" : ""}">
@@ -250,9 +432,9 @@
           <div class="msg-assistant">
             <div class="msg-assistant-head">
               <strong>EvoHarness Agent</strong>
-              <span>${step.response_ms} ms · in ${step.tokens.input} / out ${step.tokens.output}</span>
+              <span>合成回放</span>
             </div>
-            <div class="msg-assistant-body">${esc(step.text)}</div>
+            <div class="msg-assistant-body report-markdown">${reportHtml(step.text)}</div>
           </div>
         `);
       } else if (step.kind === "evolved") {
@@ -263,51 +445,69 @@
               <code>${esc(step.skill)}</code> ${esc(step.version_before)} → ${esc(step.version_after)}<br>
               <span class="muted">${esc(step.reason)}</span>
             </div>
-            <button class="btn btn-ghost btn-xs" data-open-skill="${esc(step.skill)}">查看 Diff →</button>
+            <button class="btn btn-ghost btn-xs" data-open-skill="${esc(step.skill)}" disabled>查看 Diff</button>
           </div>
         `);
       }
     }
 
-    if (sc.after_runtime) {
-      Object.assign(state.runtime, sc.after_runtime);
-      renderRuntimePanels();
+    state.runtime.last_retrieved_skills = [{ name: played.skill, used: true }];
+    state.memoryHits = played.memory;
+    state.demo.memoryHits = played.memory;
+    if (played.folded) {
+      state.demo.folded = played.folded;
+      state.foldedMemory = played.folded;
+      state.runtime.fold_count += 1;
+      state.runtime.context_utilization = .24;
     }
-    state.busy = false;
+    if (played.report) state.lastReport = played.report;
+    state.demo.runtime = structuredClone(state.runtime);
+    if (state.demo.evolved && state.skills[0].version !== DEMO.evolved.version) {
+      state.skills[0] = structuredClone(DEMO.evolved);
+      if (state.demo.evaluation) state.skills[0].eval = state.demo.evaluation;
+    }
+    renderRuntimePanels();
+    renderSkillLab();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleSend(message) {
     if (!message.trim() || state.busy) return;
-    appendTraceHtml(`<div class="msg-user">${esc(message)}</div>`);
-
     if (state.mode === "demo") {
-      await new Promise((r) => setTimeout(r, 420));
-      const looksLikeFeedback = /以后|每次|不要|必须|规范|记住/.test(message);
+      if (/以后|每次|重点关注|必须/.test(message) && /差评|低星/.test(message)) return playScenario("evolve");
+      if (/listing|五点|商品标题/i.test(message)) return playScenario("listing");
+      if (/咖啡机|espresso/i.test(message)) return playScenario("fold");
+      appendTraceHtml(`<div class="msg-user">${esc(message)}</div>`);
       appendTraceHtml(`
         <div class="msg-assistant">
-          <div class="msg-assistant-head"><strong>EvoHarness Agent (Demo Mode)</strong><span>380 ms</span></div>
+          <div class="msg-assistant-head"><strong>EvoHarness · 免 Key Demo</strong></div>
           <div class="msg-assistant-body">当前处于免 API Key 的 <strong>Interactive Demo 模式</strong>。你刚才输入了：\n「${esc(message)}」\n\n配置项目根目录 <code>.env</code> 并运行 <code>python -m web_server</code> 即可直连真实大模型与本地工具链；也可以点击左侧 3 个剧本体验完整轨迹。</div>
         </div>
       `);
-      if (looksLikeFeedback) {
-        appendTraceHtml(`
-          <div class="evolved-banner">
-            <div><strong>✨ 检测到稳定反馈信号 (Demo 模拟)</strong><br><span class="muted">在 Live 模式下，此消息会进入 Pending Window → Extractor → Maintainer 自动沉淀为 SKILL.md。</span></div>
-            <button class="btn btn-ghost btn-xs" data-open-skill="code_review">打开进化台 →</button>
-          </div>
-        `);
-      }
       return;
     }
 
-    state.busy = true;
-    $("#btn-send").disabled = true;
+    appendTraceHtml(`<div class="msg-user">${esc(message)}</div>`);
+    setBusy(true);
     $("#btn-send").textContent = "执行中…";
     try {
       const res = await api("/api/chat", {
         method: "POST",
         body: JSON.stringify({ message }),
       });
+      for (const call of res.tool_trace || []) {
+        const args = Object.values(call.args || {}).join(" · ");
+        appendTraceHtml(`<div class="trace-step ${call.status === "error" ? "warn" : ""}">
+          <div class="trace-step-head"><code>${esc(call.tool)}</code><span>${esc(args)}</span></div>
+          <div class="muted">${call.status === "ok" ? "执行完成" : "工具返回错误"}</div></div>`);
+      }
+      for (const row of res.memory_updates || []) {
+        appendTraceHtml(`<div class="trace-step"><strong>项目记忆已更新</strong><br>${esc(row.title)}</div>`);
+      }
       if (res.folded_now) {
         appendTraceHtml(`
           <div class="fold-divider">
@@ -322,7 +522,7 @@
             <strong>EvoHarness Agent</strong>
             <span>${res.response_ms || 0} ms · in ${res.tokens?.input || 0} / out ${res.tokens?.output || 0}</span>
           </div>
-          <div class="msg-assistant-body">${esc(res.text || "(空回复)")}</div>
+          <div class="msg-assistant-body report-markdown">${reportHtml(res.text || "(空回复)")}</div>
         </div>
       `);
 
@@ -331,20 +531,22 @@
           appendTraceHtml(`
             <div class="evolved-banner">
               <div><strong>✨ Online Skill Evolution (${esc(ev.action)})</strong> · <code>${esc(ev.skill)}</code><br><span class="muted">${esc(ev.decision?.reason || "已自动沉淀规则")}</span></div>
-              <button class="btn btn-ghost btn-xs" data-open-skill="${esc(ev.skill)}">查看 Skill →</button>
+              <button class="btn btn-ghost btn-xs" data-open-skill="${esc(ev.skill)}">查看 Skill</button>
             </div>
           `);
         }
       }
 
       if (res.runtime) state.runtime = { ...state.runtime, ...res.runtime };
-      if (res.folded_memory) state.foldedMemory = res.folded_memory;
+      state.foldedMemory = res.folded_memory;
+      state.memoryHits = res.memory_hits || [];
+      if (/选品建议/.test(res.text || "") || res.memory_updates?.length) state.lastReport = state.liveReport = res.text;
       renderRuntimePanels();
+      if (res.evolution_pending) toast("反馈仍在评估，稍后打开技能演化页查看最新记录。");
     } catch (err) {
       toast(`执行失败：${err.message}`);
     } finally {
-      state.busy = false;
-      $("#btn-send").disabled = false;
+      setBusy(false);
       $("#btn-send").textContent = "发送执行";
     }
   }
@@ -464,7 +666,7 @@
       const rows = matrix
         .map((row) => {
           const cells = row.results
-            .map((ok) => `<td class="${ok ? "cell-pass" : "cell-fail"}">${ok ? "✓ PASS" : "✕ FAIL"}</td>`)
+            .map((ok) => ok === null ? "<td>—</td>" : `<td class="${ok ? "cell-pass" : "cell-fail"}">${ok ? "✓ PASS" : "✕ FAIL"}</td>`)
             .join("");
           return `<tr><td><code>${esc(row.sample_id)}</code> ${esc(row.title)}</td>${cells}</tr>`;
         })
@@ -482,7 +684,7 @@
     }
 
     const activePct = Math.round((cand.active_score ?? ev.pass_rate ?? 0) * 100);
-    const candPct = Math.round((cand.candidate_score ?? activePct / 100) * 100);
+    const candPct = Math.round((cand.candidate_score ?? cand.best_candidate?.average_score ?? 0) * 100);
     const hasCand = Boolean(cand.best_candidate && cand.best_candidate.variant_id);
 
     $("#eval-body").innerHTML = `
@@ -497,19 +699,11 @@
           </div>
           <div class="muted">${esc(promo.reason || (ev.reasons || []).join(" · ") || "等待更多在线证据")}</div>
           ${hasCand ? `<div class="mem-box"><h4>Best Candidate · ${esc(cand.best_candidate.variant_id)}</h4><div>${esc(cand.best_candidate.summary || cand.best_candidate.mutation_type || "")}</div></div>` : ""}
-          <button class="btn btn-primary btn-sm" id="promote-btn" ${hasCand ? "" : "disabled"}>
-            ✓ 人工确认晋升为正式版 (Promote Champion)
-          </button>
+          <p class="muted">${state.mode === "demo" ? "演示评测使用合成样本，不写入正式版本。" : "此处展示评测记录中的晋升决定。"}</p>
         </div>
       </div>
     `;
 
-    const promoteBtn = $("#promote-btn");
-    if (promoteBtn) {
-      promoteBtn.addEventListener("click", () => {
-        toast(`已确认 Champion 候选版（保守模式：生产写入需在本地审阅 SKILL.md 落盘）`);
-      });
-    }
   }
 
   /* ---------- Tab 3: Benchmarks ---------- */
@@ -556,14 +750,28 @@
   /* ---------- Event Binding ---------- */
   function bindEvents() {
     $$(".tab-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", async () => {
         state.activeTab = btn.dataset.tab;
-        $$(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        $$(".tab-btn").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+          b.setAttribute("aria-selected", String(b === btn));
+        });
         $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${state.activeTab}`));
+        if (state.mode === "live" && state.activeTab === "evolution") {
+          try {
+            state.skills = (await api("/api/skills")).skills;
+            renderSkillLab();
+          } catch (err) {
+            toast(err.message);
+          }
+        }
       });
     });
 
     $("#toggle-demo-btn").addEventListener("click", async () => {
+      if (state.busy) return;
+      $("#trace-list").replaceChildren();
+      $("#welcome-banner").style.display = "";
       if (state.mode === "live") {
         await switchMode("demo");
         toast("已切换到交互式 Demo 模式（无需 API Key）");
@@ -598,6 +806,32 @@
       const card = e.target.closest(".scenario-card");
       if (card) playScenario(card.dataset.scenario);
     });
+    $("#catalog-search").addEventListener("submit", searchCatalog);
+    $("#catalog-search").elements.platform.addEventListener("change", renderSelectedSource);
+
+    $("#preferences-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const values = Object.fromEntries(new FormData(e.currentTarget));
+      try {
+        if (state.mode === "live") {
+          await api("/api/memories/preferences", { method: "POST", body: JSON.stringify(values) });
+        } else {
+          state.demo.preferences = values;
+        }
+        toast(state.mode === "live" ? "用户级选品偏好已保存" : "已保存到本次 Demo 偏好");
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+    $("#export-report").addEventListener("click", () => {
+      if (!state.lastReport) return;
+      const url = URL.createObjectURL(new Blob([state.lastReport], { type: "text/markdown;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "evoharness-research.md";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
 
     $("#trace-list").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-open-skill]");
@@ -613,13 +847,13 @@
       e.preventDefault();
       const input = $("#chat-input");
       const msg = input.value.trim();
-      if (!msg) return;
+      if (!msg || state.busy) return;
       input.value = "";
       handleSend(msg);
     });
 
     $("#chat-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         $("#chat-form").requestSubmit();
       }
@@ -650,10 +884,16 @@
         try {
           const res = await api("/api/session/reset", { method: "POST", body: "{}" });
           state.runtime = { ...state.runtime, ...res.runtime };
+          state.foldedMemory = null;
+          state.memoryHits = [];
+          state.lastReport = state.liveReport = "";
           renderRuntimePanels();
         } catch (err) {
           toast(err.message);
         }
+      } else {
+        state.demo = { report: "", evolved: false, preferences: state.demo.preferences };
+        await switchMode("demo");
       }
       toast("会话已重置");
     });
@@ -697,9 +937,12 @@
           renderSkillLab();
           toast("在线 /skill-eval 评测完成并已刷新报告");
         } else {
-          await new Promise((r) => setTimeout(r, 600));
+          const data = await loadCatalog();
+          state.demo.evaluation = DEMO.evaluate(data, DEMO.reportFor(data));
+          state.skills[0].eval = state.demo.evaluation;
+          state.selectedSkillName = "product-research";
           renderSkillLab();
-          toast("Demo 模式：已完成 Replay × Rules 评测与 Candidate 对比");
+          toast("已完成合成回放的规则评测与候选对比");
         }
       } catch (err) {
         toast(`评测失败：${err.message}`);

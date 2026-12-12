@@ -1,5 +1,9 @@
 {
   "mcpServers": {
+    "ecommerce": {
+      "command": "python",
+      "args": ["-m", "mcp_servers.ecommerce_mcp"]
+    },
     "context7": {
       "command": "npx",
       "args": ["-y", "@upstash/context7-mcp"]

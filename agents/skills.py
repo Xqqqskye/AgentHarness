@@ -32,6 +32,8 @@ class SkillDefinition:
     prompt_template: str = ""
     source: str = "project"  # "project" or "user"
     skill_dir: str = ""
+    version: str = ""
+    tags: list[str] = field(default_factory=list)
 
 
 # skills 只在首次读取时扫描磁盘，后续复用缓存；修改 skill 后需要重启或 reset。
@@ -114,7 +116,7 @@ def _load_skills_from_dir( base_dir: Path, source: str, skills:dict[str, SkillDe
 def _parse_skill_file(file_path: Path, source: str, skill_dir: str) -> SkillDefinition:
     try:
         # SKILL.md = frontmatter 配置 + markdown 正文。
-        raw = file_path.read_text()
+        raw = file_path.read_text(encoding="utf-8")
         result = parse_frontmatter(raw)
         meta = result.meta
 
@@ -145,6 +147,8 @@ def _parse_skill_file(file_path: Path, source: str, skill_dir: str) -> SkillDefi
             prompt_template=result.body,
             source=source,
             skill_dir=skill_dir,
+            version=meta.get("version", ""),
+            tags=[tag.strip().strip("\"'") for tag in meta.get("tags", "").strip("[]").split(",") if tag.strip()],
         )
 
     except Exception:

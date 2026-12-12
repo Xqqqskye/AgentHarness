@@ -4,9 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#ffffff">
-  <title>EvoHarness Studio · Glass-Box Self-Evolving Agent Harness</title>
+  <title>EvoHarness · 电商选品与竞品调研工作台</title>
   <link rel="stylesheet" href="./styles.css">
   <script src="./demo_data.js" defer></script>
+  <script src="./ecommerce-demo.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -16,17 +17,17 @@
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">E</div>
         <div class="brand-text">
-          <strong>EvoHarness Studio</strong>
-          <span>Glass-Box Agent Harness · Memory Folding · Skill Eval</span>
+          <strong>EvoHarness</strong>
+          <span>电商选品与竞品调研工作台</span>
         </div>
       </div>
 
       <nav class="top-tabs" role="tablist" aria-label="Studio 视图">
         <button class="tab-btn active" data-tab="runtime" role="tab" aria-selected="true">
-          <span class="dot dot-blue"></span> Runtime X-Ray
+          <span class="dot dot-blue"></span> 选品执行透视
         </button>
         <button class="tab-btn" data-tab="evolution" role="tab" aria-selected="false">
-          <span class="dot dot-green"></span> Skill Evolution &amp; Eval Lab
+          <span class="dot dot-green"></span> 技能演化与评测
         </button>
         <button class="tab-btn" data-tab="benchmarks" role="tab" aria-selected="false">
           <span class="dot dot-amber"></span> Benchmarks (GAIA / HLE)
@@ -65,34 +66,51 @@
             <button data-mode="dontAsk" title="自动拒绝需确认操作">dontAsk</button>
           </div>
 
-          <div class="section-label">一键演示剧本 (Interactive Scenarios)</div>
+          <div class="section-label">咖啡机选品剧本</div>
           <div class="scenario-list" id="scenario-list"></div>
+          <details class="preferences">
+            <summary>用户选品偏好</summary>
+            <form id="preferences-form">
+              <label>平台<input name="platform" maxlength="40" placeholder="当前数据源"></label>
+              <label>价格区间<input name="price_range" maxlength="60" placeholder="按数据源币种填写"></label>
+              <label>关注维度<textarea name="priorities" rows="2" maxlength="500" placeholder="连续出杯、清洁维护"></textarea></label>
+              <button type="submit" class="btn btn-ghost btn-sm">保存偏好</button>
+            </form>
+          </details>
         </aside>
 
         <!-- Center Stream -->
         <section class="panel stream-center">
           <div class="panel-head">
             <div class="stream-title">
-              <h2>Agent Loop Trace</h2>
-              <span class="muted" id="stream-subtitle">统一编排推理 · 工具调用 · 权限拦截 · 记忆折叠 · 在线自进化</span>
+              <h2>选品执行记录</h2>
+              <span class="muted" id="stream-subtitle">工具证据、分档分析与选品报告</span>
             </div>
-            <span class="badge badge-blue" id="token-counter">Tokens: 0</span>
+            <div class="composer-actions">
+              <span class="badge badge-blue" id="token-counter">Tokens: 0</span>
+              <button class="btn btn-ghost btn-xs" type="button" id="export-report" disabled>导出 Markdown</button>
+            </div>
           </div>
+
+          <form class="catalog-search" id="catalog-search" hidden>
+            <select name="platform" aria-label="商品数据源"></select>
+            <input name="q" type="search" aria-label="商品关键词" placeholder="商品关键词，例如家用咖啡机" maxlength="120" required>
+            <input name="price_range" aria-label="价格区间（选填）" placeholder="价格区间（选填）" maxlength="60">
+            <button class="btn btn-primary btn-sm" type="submit">查询商品</button>
+            <p class="muted catalog-source-note" id="catalog-source-note" aria-live="polite"></p>
+          </form>
 
           <div class="trace-scroll" id="trace-scroll">
             <div class="welcome-banner" id="welcome-banner">
-              <div class="welcome-badge">GLASS-BOX HARNESS · ~9,000 LOC PYTHON</div>
-              <h1>把 Agent 的大脑、记忆折叠与自进化摊开在眼前</h1>
-              <p>
-                EvoHarness 不是普通聊天框。你可以直接发送任务，或点击左侧任意<strong>一键演示剧本</strong>，实时观察：
-                <strong>Plan Mode 权限边界</strong>、<strong>三层结构化记忆折叠</strong>以及<strong>用户纠偏驱动的 Skill 自进化</strong>。
-              </p>
+              <h1>从十款咖啡机，到一个有证据的选品建议</h1>
+              <p>先运行左侧的「家用咖啡机全链路选品」。查看三档竞品，再用低星差评修订研究方法，最后生成 Listing 草稿。</p>
+              <p id="catalog-note">Demo 的商品、销量与评论为合成数据。</p>
             </div>
             <div class="trace-list" id="trace-list"></div>
           </div>
 
           <form class="composer" id="chat-form">
-            <textarea id="chat-input" rows="2" placeholder="输入任务或纠偏反馈（例如：以后做 code review 时，高危项必须附带最小复现和回归测试）…"></textarea>
+            <textarea id="chat-input" aria-label="选品任务或反馈" rows="2" placeholder="例如：以后选品必须核对 1–2 星差评和原文证据"></textarea>
             <div class="composer-bar">
               <span class="muted" id="composer-hint">Enter 发送 · Shift+Enter 换行</span>
               <div class="composer-actions">
@@ -138,6 +156,10 @@
               <button data-mem="tool">tool</button>
             </div>
             <div class="memory-body" id="memory-body"></div>
+          </div>
+          <div class="xray-card">
+            <div class="xray-row"><span>本轮长期记忆召回</span></div>
+            <div class="memory-body" id="memory-hits"></div>
           </div>
         </aside>
       </div>
