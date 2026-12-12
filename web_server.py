@@ -38,7 +38,12 @@ from agents.online_skill_eval import (
 from agents.skills import discover_skills
 from agents.tools import tool_definitions
 from ecommerce_studio import STUDIO_PROMPT, list_reports, load_preferences, recall, save_preferences
-from mcp_servers.ecommerce_mcp import catalog_status, marketplace_statuses, search_category_products
+from mcp_servers.ecommerce_mcp import (
+    catalog_status,
+    marketplace_statuses,
+    search_category_products,
+    search_product_reviews,
+)
 
 
 ROOT = Path(__file__).resolve().parent
@@ -536,6 +541,19 @@ class EvoStudioHandler(BaseHTTPRequestHandler):
                     result = search_category_products(category, platform=params.get("platform", [""])[0],
                                                       price_range=params.get("price_range", [""])[0],
                                                       currency=params.get("currency", [""])[0])
+                except (ValueError, OSError, KeyError) as exc:
+                    self._json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                    return
+                self._json({"ok": True, **result})
+                return
+            if path == "/api/catalog/reviews":
+                params = parse_qs(request.query)
+                target = params.get("q", [""])[0].strip()
+                if not 1 <= len(target) <= 120:
+                    self._json({"ok": False, "error": "商品或品类关键词须为 1 到 120 字"}, HTTPStatus.BAD_REQUEST)
+                    return
+                try:
+                    result = search_product_reviews(target, limit=6)
                 except (ValueError, OSError, KeyError) as exc:
                     self._json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
                     return

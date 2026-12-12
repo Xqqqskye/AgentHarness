@@ -142,11 +142,14 @@
     search.hidden = (!actual && !state.marketplaces.length) || (state.mode === "demo" && state.liveConfigured);
     const picker = search.elements.platform;
     const selected = picker.value;
-    const options = [...(actual ? [{ ...catalog, platform: "" }] : []), ...state.marketplaces];
+    const configuredMarkets = state.marketplaces.filter((row) => row.configured);
+    const pendingMarkets = state.marketplaces.filter((row) => !row.configured);
+    const options = [...configuredMarkets, ...(actual ? [{ ...catalog, platform: "" }] : []), ...pendingMarkets];
     picker.replaceChildren(...options.map((source) => new Option(
       `${source.name}${source.configured ? "" : "（待配置）"}`, source.platform
     )));
-    if (options.some((source) => source.platform === selected)) picker.value = selected;
+    if (selected && options.some((source) => source.platform === selected)) picker.value = selected;
+    else if (options.length) picker.value = options[0].platform;
     renderSelectedSource();
     const source = [catalog?.name, catalog?.currency].filter(Boolean).join(" · ");
     $("#stream-subtitle").textContent = search.hidden && state.mode === "demo" ? "合成数据演示" : "商品查询与选品分析";
@@ -165,12 +168,15 @@
     search.querySelector("button").disabled = state.busy || !source?.configured;
     search.elements.price_range.placeholder = source?.currency ? `800-1500（${source.currency}，选填）` : "价格区间（选填）";
     const credentials = {
+      "bocha-web-search-api": "EVO_BOCHA_API_KEY",
       "taobao-union-api": "App Key、App Secret 和推广位 ID",
       "pdd-jinbao-api": "Client ID、Client Secret 和推广位 PID",
     }[source?.source] || "App Key 和 App Secret";
     $("#catalog-source-note").textContent = !source ? "" : !source.configured
       ? `请在本地 .env 配置 ${source.name}的 ${credentials}，然后重启工作台。`
-      : key ? `${source.name} · 仅查询联盟推广商品 · 竞品评论原文不可用` : `${source.name}${source.currency ? ` · ${source.currency}` : ""}`;
+      : source.source === "bocha-web-search-api"
+        ? `${source.name} · 实时全网商品、参考价与真实差评避坑检索 · CNY`
+        : key ? `${source.name} · 仅查询联盟推广商品 · 竞品评论原文不可用` : `${source.name}${source.currency ? ` · ${source.currency}` : ""}`;
   }
 
   function productLink(value, title) {
@@ -180,35 +186,143 @@
     return esc(title);
   }
 
+  async function fetchNegativeReviews(target) {
+    if (!target || state.busy) return;
+    setBusy(true);
+    try {
+      const params = new URLSearchParams({ q: target });
+      const result = await api(`/api/catalog/reviews?${params}`);
+      const items = (result.reviews || []).map((rv, idx) => `
+        <article class="review-card">
+          <div class="review-card-head">
+            <span class="badge badge-rose">避坑线索 #${idx + 1}</span>
+            <span class="badge badge-muted">${esc(rv.source || "全网口碑")}</span>
+            ${rv.date ? `<span class="muted">${esc(rv.date.slice(0, 10))}</span>` : ""}
+          </div>
+          <div class="review-card-title">${productLink(rv.url, rv.title || target)}</div>
+          <p class="review-card-quote">${esc(rv.quote || "暂无摘录")}</p>
+        </article>
+      `).join("");
+      appendTraceHtml(`<div class="msg-assistant catalog-board">
+        <div class="catalog-board-head">
+          <div>
+            <strong>🔍 真实差评与避坑线索 · ${esc(target)}</strong>
+            <p class="muted">来源：${esc(result.name || "博查联网检索")} · 检索词：${esc(result.query || target)}</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-xs" data-ai-prompt="${esc(`基于刚才检索到的「${target}」真实差评与避坑线索，提炼高频退货痛点，并给出 3 个高转化差异化卖点建议。`)}">✨ AI 提炼痛点卖点</button>
+        </div>
+        <div class="review-grid">${items || "<p class='muted'>未检索到相关差评避坑内容。</p>"}</div>
+      </div>`);
+    } catch (err) {
+      appendTraceHtml(`<div class="trace-step warn"><strong>差评避坑检索失败</strong><br>${esc(err.message)}</div>`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function searchCatalog(event) {
     event.preventDefault();
     if (state.busy || event.currentTarget.querySelector("button").disabled) return;
     const params = new URLSearchParams(new FormData(event.currentTarget));
     for (const [key, value] of params) params.set(key, value.trim());
-    if (!params.get("q")) return;
+    const queryText = params.get("q");
+    if (!queryText) return;
     setBusy(true);
     try {
       const result = await api(`/api/catalog/search?${params}`);
-      const priceLabels = { estimated_checkout: "预估到手价", coupon: "券后价", promotion: "促销价", listing: "销售价",
-        group: "最低拼团价" };
-      const rankingLabels = { store_popularity: "按店内热度排序", taobao_sales_30d: "按近 30 天销量排序（截至昨日）",
-        jd_attributed_orders_30d: "按近 30 天引单量排序", pdd_relevance: "按多多进宝综合排序" };
-      const rows = result.products.map((row) => {
-        const currency = row.currency || result.currency;
-        const price = row.price == null ? "价格未公开" : [priceLabels[row.price_basis], currency, row.price].filter((value) => value != null).join(" ");
-        const rating = row.rating == null ? (row.review_count == null ? "" : `${row.review_count} 条评论`) : `评分 ${row.rating}/5${row.review_count == null ? "" : `（${row.review_count} 条评论）`}`;
-        const sales = row.monthly_sales != null && result.source === "taobao-union-api" ? `近 30 天销量 ${row.monthly_sales}` : "";
-        const attributed = row.attributed_orders_30d != null ? `近 30 天引单量 ${row.attributed_orders_30d}` : "";
-        const coupon = row.coupon_amount != null ? `券面额 ${currency} ${row.coupon_amount}` : "";
-        const availability = row.purchasable === false ? "不可购买" : row.in_stock === false ? "缺货" : row.in_stock ? "有库存" : "";
-        return `<li>${productLink(row.url, row.title)} · ${esc([row.url_kind === "affiliate" ? "推广链接" : "", price, coupon, rating, sales, attributed, row.sales_hint, availability].filter(Boolean).join(" · "))}</li>`;
+      const products = result.products || [];
+      const priceLabels = {
+        estimated_checkout: "预估到手价",
+        coupon: "券后价",
+        promotion: "促销价",
+        listing: "销售价",
+        group: "最低拼团价",
+        extracted_from_web: "参考价",
+      };
+      const rankingLabels = {
+        store_popularity: "按店内热度排序",
+        taobao_sales_30d: "按近 30 天销量排序",
+        jd_attributed_orders_30d: "按近 30 天引单量排序",
+        pdd_relevance: "按多多进宝综合排序",
+        bocha_web_relevance: "按全网热度与相关度排序",
+      };
+
+      const validPrices = products.map((p) => Number(p.price)).filter((n) => Number.isFinite(n) && n > 0);
+      const minPrice = validPrices.length ? Math.min(...validPrices) : null;
+      const maxPrice = validPrices.length ? Math.max(...validPrices) : null;
+      const avgPrice = validPrices.length ? Math.round(validPrices.reduce((a, b) => a + b, 0) / validPrices.length) : null;
+      const currencySymbol = (result.currency === "USD") ? "$" : "¥";
+      const priceRangeSummary = minPrice == null ? "待详情核验" : (minPrice === maxPrice ? `${currencySymbol}${minPrice}` : `${currencySymbol}${minPrice} ~ ${currencySymbol}${maxPrice}`);
+
+      const cards = products.map((row, index) => {
+        const currency = row.currency === "USD" ? "$" : "¥";
+        const priceHtml = row.price == null
+          ? `<span class="prod-price muted">价格待核验</span>`
+          : `<span class="prod-price"><small>${esc(priceLabels[row.price_basis] || "参考价")}</small><strong>${currency}${Number(row.price).toLocaleString()}</strong></span>`;
+
+        const metaChips = [
+          row.price_tier ? `<span class="badge badge-blue">${esc(row.price_tier)}</span>` : "",
+          row.rating != null ? `<span class="badge badge-amber">★ ${esc(row.rating)}</span>` : "",
+          row.monthly_sales != null ? `<span class="badge badge-green">月销 ${Number(row.monthly_sales).toLocaleString()}</span>` : "",
+          row.attributed_orders_30d != null ? `<span class="badge badge-green">30天引单 ${Number(row.attributed_orders_30d).toLocaleString()}</span>` : "",
+          row.sales_hint ? `<span class="badge badge-green">${esc(row.sales_hint)}</span>` : "",
+          row.coupon_amount != null ? `<span class="badge badge-rose">券 ${currency}${esc(row.coupon_amount)}</span>` : "",
+          row.in_stock === false ? `<span class="badge badge-rose">缺货</span>` : row.in_stock ? `<span class="badge badge-green">有货</span>` : "",
+        ].filter(Boolean).join("");
+
+        const tagsHtml = (row.tags || []).slice(0, 4)
+          .map((t) => `<span class="prod-tag">${esc(t)}</span>`).join("");
+
+        const desc = (row.description || row.snippet || "").trim();
+        const shortDesc = desc.length > 150 ? `${desc.slice(0, 150)}…` : desc;
+        const cleanTitle = (row.title || queryText).slice(0, 40);
+        const aiPrompt = `请针对「${cleanTitle}」（来源：${row.shop || result.name}，${row.price != null ? `参考价 ${currency}${row.price}` : "价格见原文"}）做竞品卖点拆解，并结合真实差评给出我们的差异化切入建议。`;
+
+        return `
+          <article class="prod-card">
+            <div class="prod-card-top">
+              <div class="prod-source">
+                <span class="prod-rank">#${String(index + 1).padStart(2, "0")}</span>
+                ${row.site_icon ? `<img class="site-icon" src="${esc(row.site_icon)}" alt="" loading="lazy">` : ""}
+                <span class="prod-shop">${esc(row.shop || result.name || "全网来源")}</span>
+                ${row.date ? `<span class="muted">${esc(row.date)}</span>` : ""}
+              </div>
+              ${priceHtml}
+            </div>
+            <h3 class="prod-title">${productLink(row.url, row.title)}</h3>
+            ${metaChips ? `<div class="prod-chips">${metaChips}</div>` : ""}
+            ${shortDesc ? `<p class="prod-desc">${esc(shortDesc)}</p>` : ""}
+            ${tagsHtml ? `<div class="prod-tags">${tagsHtml}</div>` : ""}
+            <div class="prod-actions">
+              <button type="button" class="btn btn-ghost btn-xs" data-fetch-reviews="${esc(cleanTitle)}">🔍 查差评避坑</button>
+              <button type="button" class="btn btn-ghost btn-xs" data-ai-prompt="${esc(aiPrompt)}">🤖 AI 深度拆解</button>
+              ${row.url ? `<a class="btn btn-ghost btn-xs prod-ext-link" href="${esc(row.url)}" target="_blank" rel="noopener noreferrer">↗ 原文</a>` : ""}
+            </div>
+          </article>
+        `;
       }).join("");
+
       const date = result.collected_at ? new Date(result.collected_at).toLocaleString() : "";
-      const coverage = result.total == null ? `返回 ${result.products.length} 款` : `共 ${result.total} 款 · 显示 ${result.products.length} 款`;
-      appendTraceHtml(`<div class="msg-assistant">
-        <div class="msg-assistant-head"><strong>${esc(params.get("q"))} · ${esc(result.name || state.catalog.name)}</strong></div>
-        <p class="muted">${esc([coverage, rankingLabels[result.ranking_basis], date].filter(Boolean).join(" · "))}</p>
-        ${rows ? `<ol class="catalog-results">${rows}</ol>` : "<p>没有找到符合条件的商品。</p>"}
+      const fullReportPrompt = `请基于当前「${queryText}」在${result.name || "联网搜索"}查到的 ${products.length} 个商品/评测样本（价格区间 ${priceRangeSummary}），并自动调用差评避坑工具，按标准 5 段选品框架输出完整《${queryText}选品调研报告》。`;
+
+      appendTraceHtml(`<div class="msg-assistant catalog-board">
+        <div class="catalog-board-head">
+          <div>
+            <strong>📦 ${esc(queryText)} · 电商选品实时看板</strong>
+            <p class="muted">${esc([result.name || state.catalog.name, rankingLabels[result.ranking_basis], date].filter(Boolean).join(" · "))}</p>
+          </div>
+          <div class="catalog-board-actions">
+            <button type="button" class="btn btn-ghost btn-xs" data-fetch-reviews="${esc(queryText)}">🔍 查品类差评避坑</button>
+            <button type="button" class="btn btn-primary btn-xs" data-ai-prompt="${esc(fullReportPrompt)}">✨ 一键 AI 生成选品报告</button>
+          </div>
+        </div>
+        <div class="catalog-kpi-strip">
+          <div class="catalog-kpi"><span>检索样本</span><strong>${products.length} 条</strong></div>
+          <div class="catalog-kpi"><span>识别价格带</span><strong>${esc(priceRangeSummary)}</strong></div>
+          <div class="catalog-kpi"><span>样本参考均价</span><strong>${avgPrice == null ? "—" : `${currencySymbol}${avgPrice.toLocaleString()}`}</strong></div>
+          <div class="catalog-kpi"><span>数据源状态</span><strong>${esc(result.name || "实时联网")}</strong></div>
+        </div>
+        ${cards ? `<div class="prod-grid">${cards}</div>` : "<p class='muted'>没有找到符合条件的商品，可以尝试清空价格区间或换个关键词。</p>"}
       </div>`);
     } catch (err) {
       appendTraceHtml(`<div class="trace-step warn"><strong>商品查询失败</strong><br>${esc(err.message)}</div>`);
@@ -834,6 +948,16 @@
     });
 
     $("#trace-list").addEventListener("click", (e) => {
+      const reviewBtn = e.target.closest("[data-fetch-reviews]");
+      if (reviewBtn) {
+        fetchNegativeReviews(reviewBtn.dataset.fetchReviews);
+        return;
+      }
+      const aiBtn = e.target.closest("[data-ai-prompt]");
+      if (aiBtn) {
+        handleSend(aiBtn.dataset.aiPrompt);
+        return;
+      }
       const btn = e.target.closest("[data-open-skill]");
       if (!btn) return;
       state.selectedSkillName = btn.dataset.openSkill;

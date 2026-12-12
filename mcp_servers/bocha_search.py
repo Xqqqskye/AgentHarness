@@ -53,6 +53,36 @@ def _extract_cny_price(text: str) -> float | None:
     return None
 
 
+SELLING_POINT_KEYWORDS = (
+    "性价比", "全自动", "半自动", "双锅炉", "PID", "控温", "20Bar", "15Bar", "奶泡", "蒸汽",
+    "便携", "静音", "降噪", "续航", "快充", "大容量", "可拆洗", "防漏", "智能", "App",
+    "加热", "免安装", "一键", "轻量化", "防水", "无线", "高颜值", "入门", "旗舰",
+)
+
+
+def _extract_highlights(text: str, limit: int = 4) -> list[str]:
+    if not text:
+        return []
+    found: list[str] = []
+    lower = text.casefold()
+    for kw in SELLING_POINT_KEYWORDS:
+        if kw.casefold() in lower and kw not in found:
+            found.append(kw)
+            if len(found) >= limit:
+                break
+    return found
+
+
+def _price_tier(price: float | None) -> str | None:
+    if price is None:
+        return None
+    if price < 500:
+        return "入门价位"
+    if price <= 1500:
+        return "中端主力"
+    return "中高端"
+
+
 class BochaCatalog:
     platform = "bocha"
     name = "博查联网选品"
@@ -151,6 +181,7 @@ class BochaCatalog:
             title = _plain(row.get("name") or row.get("title") or "", 220)
             url = _safe_url(row.get("url"))
             site = _plain(row.get("siteName") or (urlsplit(url).hostname if url else "") or "", 80)
+            site_icon = _safe_url(row.get("siteIcon"))
             snippet = _plain(row.get("snippet") or "", 600)
             summary = _plain(row.get("summary") or snippet, 1600)
             date = _plain(row.get("datePublished") or row.get("dateLastCrawled") or "", 40)
@@ -161,6 +192,7 @@ class BochaCatalog:
                     "title": title,
                     "url": url,
                     "site": site,
+                    "site_icon": site_icon,
                     "date": date,
                     "snippet": snippet,
                     "summary": summary,
@@ -194,22 +226,27 @@ class BochaCatalog:
                 if not (float(low) <= price <= float(high)):
                     continue
             pid = "bocha-" + sha1(f"{item['url'] or item['title']}".encode("utf-8")).hexdigest()[:12]
+            highlights = _extract_highlights(combined)
+            tier = _price_tier(price)
             product = {
                 "id": pid,
                 "title": item["title"],
                 "brand": None,
                 "shop": item["site"] or "全网来源",
+                "site_icon": item.get("site_icon"),
                 "currency": self.currency,
                 "price": price,
+                "price_tier": tier,
                 "price_basis": "extracted_from_web" if price is not None else None,
                 "monthly_sales": None,
                 "rating": None,
                 "in_stock": None,
                 "url": item["url"],
                 "url_kind": "web_source" if item["url"] else None,
-                "date": item["date"],
+                "date": item["date"][:10] if item["date"] else "",
+                "snippet": item["snippet"],
                 "description": item["summary"],
-                "tags": [tag for tag in (item["site"], "实时联网") if tag],
+                "tags": highlights or [tag for tag in (item["site"], "实时联网") if tag],
             }
             _CACHE[pid] = product
             products.append(product)
